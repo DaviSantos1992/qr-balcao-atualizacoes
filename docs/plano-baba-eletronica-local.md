@@ -1,7 +1,7 @@
 # Babá Eletrônica Local — Plano do Projeto
 
 **Sistema próprio de babá eletrônica, só na rede de casa (Wi-Fi local, sem depender de nuvem)**
-Versão 1.2 — 25 de dezembro de 2026 (**projeto fechado para a Mercusys MC210** — todas as etapas, telas e testes são desenhados para ela)
+Versão 1.3 — 25 de dezembro de 2026 (**projeto fechado para a Mercusys MC210** + seção Modo Viagem com o repetidor TL-WA850RE e adaptações com os equipamentos já disponíveis)
 Preços consultados em 25/12/2026 no Brasil; valores mudam, confira antes de pagar.
 
 ---
@@ -29,6 +29,7 @@ A babá atual (TakTark BM812, tela 4,3" Pan & Tilt) usa rádio digital propriet�
 | Tela dos pais | Samsung Galaxy A22 4G (SM-A225M), tela Super AMOLED 6,4", bateria 5.000 mAh, Android até 13 | Fica ao lado da cama; apaga/acende sozinha com choro/movimento | ✅ Já tem |
 | Tomada inteligente | Kian Smart Trend Wi-Fi Plug (10A, bivolt, plataforma Tuya — apps Kian Smart / Smart Life) | Liga/desliga o carregador do celular-tela para manter a bateria entre 30% e 85% | ✅ Já tem (2 unidades) |
 | Babá atual | TakTark BM812 | Reserva/uso paralelo durante a transição | ✅ Já tem |
+| Rede de viagem | Repetidor TP-Link **TL-WA850RE V7** (2,4 GHz, modos Repetidor/Access Point, DHCP próprio) | Em casa: reforça o Wi-Fi no quarto do bebê. Em viagem: cria a "rede de casa" portátil (seção 8) | ✅ Já tem |
 | Servidor (Pi 4 / mini PC N100) | — | **Não faz parte desta fase.** Só entra na expansão (várias câmeras) | ⏳ Futuro |
 
 ---
@@ -206,7 +207,54 @@ Com o servidor, entram: **Frigate** (detecção de pessoas/movimento por câmera
 
 ---
 
-## 8. Resumo de custos
+## 8. Modo viagem e adaptações (equipamentos já disponíveis)
+
+A babá acompanha a família (casa dos avós, sítio, hotel). Como o sistema é Wi-Fi, a estratégia é **levar a nossa rede junto**, recriada pelo TL-WA850RE que já existe em casa.
+
+### 8.1 Configuração única do TL-WA850RE (fazer em casa)
+
+1. Conectar no Wi-Fi padrão dele (`TP-Link_Extender`) e entrar em `tplinkrepeater.net` ou no app Tether.
+2. **Trocar o modo para Access Point** (ele reinicia).
+3. Rede Wi-Fi dele com **exatamente o mesmo SSID e a mesma senha do Wi-Fi de casa**.
+4. `Configurações → Rede → Servidor DHCP`: **Auto**. (Com roteador na rede ele desliga o DHCP dele e vira ponte; sozinho, ele distribui os endereços 192.168.0.100–199.)
+5. Salvar e guardar no kit viagem. LED em modo noturno, se ele for ficar em quarto de dormir.
+
+### 8.2 Os dois cenários de viagem (mesma configuração)
+
+| Cenário | Ligação | Resultado |
+|---|---|---|
+| **Sem internet** (só tomada) | WA850RE na tomada, sem cabo | Rede "de casa" isolada: MC210 + A22 se enxergam; vídeo, som/movimento, tela acende, Pan/Tilt — **tudo local**. Só não funciona o push da Mercusys no celular pessoal (usa nuvem) |
+| **Com internet do local** | Cabo do roteador do local → porta Ethernet do WA850RE, **antes** de ligá-lo na tomada; depois religar a MC210 | Além do monitoramento local, há internet (push da Mercusys e app funcionam). Nesse modo a câmera fica na rede do local: usar só em redes de confiança (família). Em rede estranha, preferir o cenário sem cabo |
+
+Por causa das viagens, o nosso app **não depende de IP fixo**: ao abrir, ele localiza a MC210 na rede (descoberta ONVIF/identificador) e reconecta onde ela estiver — em casa ou viajando.
+
+### 8.3 Teste de validação (fazer em casa antes da primeira viagem)
+
+1. Desligar o Wi-Fi do roteador principal.
+2. Ligar WA850RE (sem cabo), MC210 e A22 → o stream tem que abrir (cenário sem internet ✓).
+3. Repetir com um cabo do roteador principal no WA850RE (ligar o cabo antes dele) e religar a MC210 → stream + internet (cenário com internet ✓).
+
+### 8.4 Kit viagem (guardar junto, numa necessaire)
+
+Checklist: ☐ MC210 + fonte 9V ☐ Galaxy A22 + carregador Samsung 15W ☐ Tomada Kian (a do A22) ☐ TL-WA850RE ☐ cabo de rede curto (1–2 m) ☐ suporte/garra da câmera ☐ microSD já na câmera.
+
+**Estojo recomendado:** organizador de eletrônicos **semi-rígido/acolchoado com divisórias removíveis**, interno útil de pelo menos **~27 × 20 × 9 cm** (a MC210 deitada ocupa ~11 × 8 × 8 cm; o A22 vai no bolso plano). Opções avaliadas em 25/12/2026:
+- Organizador dupla camada 27 × 20 × 9 cm, divisórias acolchoadas removíveis (~R$ 79,90): https://uviajante.com/products/organizador-de-cabos-e-eletronicos-para-viagem-impermeavel-e-acolchoado
+- Organizador Roccamare 25 × 19 × 10 cm, divisórias de espuma (~R$ 32,99, Amazon): https://www.amazon.com.br/dp/B0C5GMKNN3
+- Estojo rígido EVA Elonbo 23,3 × 15 × 6,6 cm (~R$ 118, Amazon) — **só para cabos/carregadores** (raso demais para a MC210): https://www.amazon.com.br/dp/B09Y13TTQ1
+
+Regra: MC210 sempre em nicho acolchoado próprio, lente sem nada encostando; WA850RE e tomadas longe da lente; nada solto batendo.
+
+### 8.5 Adaptações oficiais com o que já existe
+
+1. **WA850RE em casa (perfil Repetidor):** fora de viagem, ele pode ficar em modo Repetidor estendendo o Wi-Fi de casa para o quarto do bebê, se o sinal da MC210 ficar fraco. (Trocar de perfil é um ajuste no Tether; os dois perfis ficam anotados: Casa = Repetidor da rede de casa / Viagem = Access Point SSID de casa + DHCP Auto.)
+2. **Kian nº 2 — religamento remoto:** na MC210 ou no roteador, só para desligar/religar em caso de travamento, **com programação de religar sozinha** (nunca ficar desligada por esquecimento). Também pode comandar luz noturna/umidificador em rotina no Smart Life.
+3. **Hotspot reserva:** se o WA850RE for esquecido/falhar, o A22 ou o celular pessoal abre hotspot com o mesmo SSID/senha de casa e a MC210 se conecta nele (plano B; alguns celulares isolam os aparelhos no hotspot, por isso o WA850RE é o oficial).
+4. **TakTark como reserva oficial:** telinha dela na sala/cozinha em casa (sistema independente de Wi-Fi) e, em viagens sem tomada/estrutura perto do berço, ela assume sozinha por rádio.
+
+---
+
+## 9. Resumo de custos
 
 | Fase | Itens | Estimativa |
 |---|---|---|
@@ -217,7 +265,7 @@ Com o servidor, entram: **Frigate** (detecção de pessoas/movimento por câmera
 
 ---
 
-## 9. Fontes
+## 10. Fontes
 
 - Mercusys MC210 — Mercado Livre (loja oficial TP-Link): https://www.mercadolivre.com.br/mercusys-mc210-camera-seguranca-wifi-2k-3mp-360-por-tp-link/p/MLB65352564
 - Mercusys MC210 — Amazon Brasil: https://www.amazon.com.br/dp/B0FLF4464M
@@ -230,6 +278,11 @@ Com o servidor, entram: **Frigate** (detecção de pessoas/movimento por câmera
 - Conta da Câmera Tapo: https://www.tapo.com/br/faqs/tapo-camera-account-how-to-create-change-or-delete-it
 - SanDisk High Endurance 64 GB — Amazon: https://www.amazon.com.br/dp/B07P3D6Y5B
 - Linha Kian Smart Trend (app Kian Smart / Tuya Smart): https://kian.com.br/blog/aprenda-a-usar-a-lampada-inteligente-da-kian
+- TP-Link TL-WA850RE (modos Repetidor/Access Point, DHCP): https://www.tp-link.com/br/home-networking/range-extender/tl-wa850re/
+- Mercusys MC210 via RTSP/ONVIF (FAQ oficial): https://www.mercusys.com.br/faq-1168/
+- Mercusys — detecção de som/choro (FAQ oficial): https://www.mercusys.com.br/faq-1146/
+- Estojo organizador 27 × 20 × 9 cm (UViajante): https://uviajante.com/products/organizador-de-cabos-e-eletronicos-para-viagem-impermeavel-e-acolchoado
+- Organizador Roccamare 25 × 19 × 10 cm (Amazon): https://www.amazon.com.br/dp/B0C5GMKNN3
 - Raspberry Pi 4 Model B: https://www.raspberrypi.com/products/raspberry-pi-4-model-b/
 - TakTark BM812 (manual, rádio 2,4 GHz sem Wi-Fi): https://manuals.plus/taktark/bm812-baby-monitor-manual
 
