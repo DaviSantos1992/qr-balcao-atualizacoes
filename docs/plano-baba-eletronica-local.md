@@ -1,7 +1,7 @@
 # Babá Eletrônica Local — Plano do Projeto
 
 **Sistema próprio de babá eletrônica, só na rede de casa (Wi-Fi local, sem depender de nuvem)**
-Versão 1.1 — 25 de dezembro de 2026 (câmera principal atualizada para Mercusys MC210 + tabela de modelos alternativos)
+Versão 1.2 — 25 de dezembro de 2026 (**projeto fechado para a Mercusys MC210** — todas as etapas, telas e testes são desenhados para ela)
 Preços consultados em 25/12/2026 no Brasil; valores mudam, confira antes de pagar.
 
 ---
@@ -35,22 +35,30 @@ A babá atual (TakTark BM812, tela 4,3" Pan & Tilt) usa rádio digital propriet�
 
 ## 3. Lista de compras — Fase 1 (a única compra necessária)
 
-**Requisito inegociável de qualquer câmera deste projeto:** RTSP/ONVIF confirmado na ficha oficial, visão noturna, microfone + alto-falante (2 vias), Wi-Fi 2,4 GHz e microSD. Sem RTSP, a câmera só funciona no app da marca — é o mesmo beco sem saída da TakTark.
+### 3.1 A câmera do projeto: Mercusys MC210 ⭐ (já comprada)
 
-### 3.1 Câmeras que atendem (escolher UMA)
+O projeto é desenhado **inteiramente para a Mercusys MC210** (marca econômica da TP-Link, garantia de 2 anos no Brasil). Todo o restante deste documento — instalação, endereços de stream, comandos de movimento e testes — usa as características exatas dela:
 
-| Modelo | Resolução / Pan-Tilt | Preço ref. (25/12/2026) | Comprar | Observação |
-|---|---|---|---|---|
-| **Mercusys MC210** ⭐ (recomendada) | 2K (3MP) · Pan/Tilt 360°/110° · detecção de choro/pessoa · ficha oficial: **RTSP Sim / ONVIF Sim** | **R$ 104,92 no Pix** (loja oficial TP-Link no Mercado Livre) · R$ 165 na Amazon | [Mercado Livre — loja oficial TP-Link](https://www.mercadolivre.com.br/mercusys-mc210-camera-seguranca-wifi-2k-3mp-360-por-tp-link/p/MLB65352564) · [Amazon](https://www.amazon.com.br/dp/B0FLF4464M) · [Ficha oficial](https://www.mercusys.com.br/product/smart-camera/mc210/) | Mercusys é a marca econômica da própria TP-Link (garantia 2 anos no Brasil); na prática, uma "Tapo C210 com app Mercusys". Melhor custo-benefício do projeto |
-| **Tapo C200** (alternativa segura) | 1080p · Pan/Tilt 360°/114° · **RTSP/ONVIF** | R$ 185,36 na Amazon (enviado pela Amazon) | [Amazon Brasil](https://www.amazon.com.br/TP-Link-Tapo-C200-Movimentos-Armazenamento/dp/B0D4ZKZLMQ) | Irmã mais velha e mais testada da C210, mesmo app Tapo. Se a MC210 passar de ~R$ 190, esta vira o melhor negócio |
-| **Tapo C210** (alternativa 2K no app Tapo) | 2K (3MP) · Pan/Tilt 360°/114° · **RTSP/ONVIF** | R$ 264,42 na Amazon (R$ 251,20 no Pix) · a partir de R$ 309 na Kabum | [Amazon Brasil](https://www.amazon.com.br/C%C3%A2mera-Seguran%C3%A7a-TP-Link-Tapo-Resolu%C3%A7%C3%A3o/dp/B095CLQ1PT) · [KaBuM! cód. 376871](https://www.kabum.com.br/produto/376871/camera-ip-tp-link-c210-wifi-3mp-full-hd-monitoramento-360-) | Mesmas especificações da MC210, no ecossistema Tapo. Vale se preferir o app Tapo ou se estiver em promoção |
-| **Tapo C100** (mais barata, sem girar) | 1080p · **fixa (sem Pan/Tilt)** · **RTSP/ONVIF** | R$ 145 na Amazon | [Amazon Brasil](https://www.amazon.com.br/dp/B083V41T6M) | Só vale montada apontada direto para o berço, sem precisar girar a imagem |
+| Característica da MC210 | Valor (ficha oficial) | Uso no nosso sistema |
+|---|---|---|
+| Resolução | 2K 3MP (2304 × 1296), H.264, até 30 fps | Vídeo ao vivo e zoom digital com detalhe |
+| Pan/Tilt | Pan 360° (mecânico 340°) · Tilt 110° (mecânico 70°) | Setas e posições salvas (Berço/Quarto/Porta) pelo nosso app |
+| Visão noturna | LED IR 850 nm, até ~12 m | Berço nítido no escuro |
+| Áudio | Microfone + alto-falante, 2 vias | Ouvir o bebê; falar com ele na Fase 1.1 |
+| Detecções (IA) | Movimento, pessoa e **choro de bebê**; zonas de atividade | Camada reserva de alerta (push do app Mercusys) |
+| RTSP | `rtsp://USUARIO:SENHA@IP:554/stream1` (principal) e `/stream2` (leve) | stream2 = vigia; stream1 = ao acender a tela |
+| ONVIF | Profile S, **porta 2020**, controle PTZ | Comandar Pan/Tilt pelo Galaxy A22, sem nuvem |
+| Rede/armazenamento | Wi-Fi 2,4 GHz · microSD até 512 GB · fonte 9V | IP fixo no roteador; gravação local de eventos |
 
-**Regra de decisão:** MC210 até ~R$ 170 → MC210. Acima de ~R$ 190 → Tapo C200. Preferência pelo app Tapo ou promoção → C210. Orçamento mínimo e câmera fixa no berço → C100.
+**Comprar (para unidades futuras/reposição):** [Mercado Livre — loja oficial TP-Link (R$ 104,92 no Pix em 25/12/2026)](https://www.mercadolivre.com.br/mercusys-mc210-camera-seguranca-wifi-2k-3mp-360-por-tp-link/p/MLB65352564) · [Amazon (R$ 165)](https://www.amazon.com.br/dp/B0FLF4464M) · [Ficha oficial](https://www.mercusys.com.br/product/smart-camera/mc210/)
 
-**Antes de pagar, conferir no anúncio:** modelo exatamente o da tabela; loja oficial/confiável (loja oficial TP-Link, Amazon); Wi-Fi **2,4 GHz** (nenhuma usa 5 GHz); fonte incluída. Ao receber, o **primeiro teste é abrir o RTSP no VLC** (Etapa 2) ainda dentro do prazo de devolução.
+**Ao receber (unidade atual):** o **primeiro teste é abrir o RTSP no VLC e mover o PTZ por um cliente ONVIF** (Etapa 2), ainda dentro do prazo de devolução.
 
-### 3.2 O que NÃO comprar (barato que vira prejuízo)
+### 3.2 Anexo — alternativas avaliadas (fora do caminho principal)
+
+Avaliadas e preteridas em favor da MC210: **Tapo C210** (mesmas funções, ~2× o preço — [Amazon](https://www.amazon.com.br/C%C3%A2mera-Seguran%C3%A7a-TP-Link-Tapo-Resolu%C3%A7%C3%A3o/dp/B095CLQ1PT)); **Tapo C200** (1080p/15 fps — [Amazon](https://www.amazon.com.br/TP-Link-Tapo-C200-Movimentos-Armazenamento/dp/B0D4ZKZLMQ)); **Tapo C100** (sem Pan/Tilt — [Amazon](https://www.amazon.com.br/dp/B083V41T6M)). Se um dia uma MC210 não estiver disponível, a C210 é a substituta direta; o app foi pensado para RTSP/ONVIF genéricos, mas **todas as calibragens deste plano são da MC210**.
+
+### 3.3 O que NÃO comprar (barato que vira prejuízo)
 
 | Modelo/tipo | Por que evitar |
 |---|---|
@@ -59,17 +67,17 @@ A babá atual (TakTark BM812, tela 4,3" Pan & Tilt) usa rádio digital propriet�
 | **Xiaomi Mi 360 / Mi Camera** | Sem RTSP oficial — só app Mi Home |
 | **Intelbras Mibo (iM3/iM4 atuais)** | Linhas atuais não garantem RTSP/ONVIF local documentado; confirmar antes é obrigatório e em geral não atende |
 
-### 3.3 Opcional (melhora, não bloqueia o projeto)
+### 3.4 Opcional (melhora, não bloqueia o projeto)
 
 | # | Item | Para quê | Preço ref. | Link |
 |---|---|---|---|---|
 | 2 | **Cartão microSD 64 GB linha Endurance** (SanDisk High Endurance / Max Endurance ou Samsung PRO Endurance) | Gravar na própria câmera mesmo se o Wi-Fi cair; cartão comum estraga rápido gravando 24h — tem que ser linha *Endurance* | A partir de ~R$ 120–250 conforme marca/loja | [SanDisk High Endurance 64 GB — Amazon](https://www.amazon.com.br/dp/B07P3D6Y5B) |
 | 3 | **Suporte de mesa articulado para celular** | Deixar o Galaxy A22 firme e inclinado ao lado da cama, sem apoiar em livros | ~R$ 30–60 | [Buscar na Amazon](https://www.amazon.com.br/s?k=suporte+de+mesa+articulado+para+celular) |
 
-### 3.4 Total estimado da Fase 1
+### 3.5 Total estimado da Fase 1
 
-- **Só o essencial: ~R$ 105–265** (a câmera, conforme o modelo escolhido)
-- **Com opcionais: ~R$ 255–575**
+- **Câmera (já comprada): ~R$ 105–165** (MC210, conforme a loja)
+- **Com opcionais: ~R$ 255–475**
 
 Nenhum outro gasto: celular-tela, tomadas, carregador e a TakTark já existem. Sem mensalidade.
 
@@ -86,7 +94,7 @@ QUARTO DO BEBÊ                          QUARTO DOS PAIS
 │  - alto-falante  │   stream1: ao vivo │  - detecta SOM (volume)      │
 │  - infravermelho │                    │  - detecta MOVIMENTO (berço) │
 │  - microSD local │                    │  - evento? ACENDE a tela     │
-└──────────────────┘                    │    com vídeo 1080p + som     │
+└──────────────────┘                    │    com stream principal + som │
         ▲                               │  - após 30 s de silêncio,    │
         │ tomada comum (sempre ligada)  │    apaga de novo (modo VOX)  │
                                         │  - cuida da própria bateria: │
@@ -101,8 +109,7 @@ QUARTO DO BEBÊ                          QUARTO DOS PAIS
                                         └──────────────────────────────┘
 
 Roteador de casa = a "estrada" de tudo. Internet NÃO é necessária para ver/detectar.
-App Mercusys (ou Tapo, se a câmera for Tapo) no celular pessoal = configuração inicial e acesso manual eventual.
-(O texto usa a MC210 como referência; com Tapo C200/C210/C100 o procedimento é idêntico, trocando o app.)
+App Mercusys (celular pessoal) = configuração inicial e acesso manual eventual.
 ```
 
 ### Como funciona o "acender a tela" (nosso VOX)
@@ -131,13 +138,15 @@ Isso reproduz o comportamento da TakTark, com limiares ajustáveis por nós — 
 2. Renomear para **"Tomada Telinha"**.
 3. Configurar **estado ao religar = Ligado** e uma **programação diária de segurança** (ex.: ligar todo dia às 06h por 30 min) — plano B para o celular nunca ficar morto com a tomada desligada.
 
-### Etapa 2 — Instalar a câmera (Mercusys MC210; Tapo é idêntico, trocando o app)
-1. Ligar a câmera na **tomada comum** (nunca na tomada inteligente — ela não pode desligar), a 1,5–2,5 m do berço, fora do alcance do bebê.
-2. App Mercusys (ou Tapo) no celular pessoal → adicionar a câmera → conectar no Wi-Fi **2,4 GHz** de casa.
-3. No roteador, **reservar um IP fixo** para a câmera (DHCP reservation pelo MAC) — anotar esse IP.
-4. No app da câmera: câmera → Configurações → **Configurações Avançadas → Conta da Câmera** → criar usuário e senha próprios (senha forte, diferente da conta do app). É isso que libera o RTSP. Referências oficiais: Mercusys — ficha da MC210 com "RTSP: Sim / ONVIF: Sim" em https://www.mercusys.com.br/product/smart-camera/mc210/ · Tapo — https://www.tp-link.com/br/support/faq/2680/
-5. Testar no computador/celular com VLC: `rtsp://USUARIO:SENHA@IP-DA-CAMERA:554/stream1` (imagem principal) e `.../stream2` (stream leve). Viu os dois? A base está pronta.
-6. (Opcional) Inserir o microSD Endurance e ativar gravação por eventos na câmera.
+### Etapa 2 — Instalar a Mercusys MC210
+1. Ligar a MC210 na **tomada comum** (nunca na tomada inteligente — ela não pode desligar), a 1,5–2,5 m do berço, fora do alcance do bebê.
+2. App Mercusys no celular pessoal → adicionar a MC210 → conectar no Wi-Fi **2,4 GHz** de casa.
+3. No roteador, **reservar um IP fixo** para a MC210 (DHCP reservation pelo MAC) — anotar esse IP.
+4. No app Mercusys: câmera → Configurações do Dispositivo → **Configurações Avançadas → Conta da Câmera** → criar usuário e senha próprios (6–32 caracteres, senha forte, diferente da conta Mercusys). É isso que libera RTSP e ONVIF. Guias oficiais: https://www.mercusys.com.br/faq-1168/ e ficha https://www.mercusys.com.br/product/smart-camera/mc210/
+5. Testar no computador/celular com VLC: `rtsp://USUARIO:SENHA@IP-DA-CAMERA:554/stream1` (principal, 2K) e `.../stream2` (leve, vigia). Viu os dois? Metade do caminho andou.
+6. Testar o movimento fora do app: cliente ONVIF (ex.: iSpy/ONVIF Device Manager) no **IP:2020** com a Conta da Câmera → mover Pan/Tilt. Respondeu? Nosso app no A22 também vai comandar.
+7. No app Mercusys, ativar a **Detecção de Choro de Bebê** (Detecção → Detecção de Som, sensibilidade média) e as notificações — é a camada reserva de alerta no celular pessoal. Desativar o rastreamento automático de movimento (a câmera deve ficar fixa na posição Berço).
+8. Gravar as posições no Pan & Tilt do app: **Berço** (principal), Quarto e Porta. (Opcional) Inserir o microSD Endurance e ativar gravação por eventos.
 
 ### Etapa 3 — Nosso app no Galaxy A22 (o desenvolvimento)
 1. Instalar o app da tela dos pais (Android/Kotlin): player RTSP (stream2 para vigia, stream1 ao acender), detector de áudio (nível RMS com limiar e histerese), detector de movimento por diferença de quadros com máscara do berço.
@@ -156,7 +165,7 @@ Isso reproduz o comportamento da TakTark, com limiares ajustáveis por nós — 
 
 ## 6. Segurança e cuidados
 
-- **Senhas diferentes** para: Wi-Fi, conta do app da câmera (Mercusys/Tapo) e Conta da Câmera (RTSP). Nunca reutilizar.
+- **Senhas diferentes** para: Wi-Fi, conta Mercusys e Conta da Câmera (RTSP/ONVIF). Nunca reutilizar.
 - RTSP/ONVIF só dentro da rede de casa. **Nunca** redirecionar porta 554/2020 para a internet.
 - Celular-tela sem contas pessoais/bancárias, só com os apps do sistema.
 - Bateria do A22: inspeção visual mensal (estufamento = trocar/aposentar). Carregador original, ventilação, longe de tecido/cama.
@@ -168,7 +177,7 @@ Isso reproduz o comportamento da TakTark, com limiares ajustáveis por nós — 
 ## 7. Planos para o futuro
 
 ### Fase 1.1 — Refinos (sem comprar servidor)
-- Falar com o bebê pelo A22 (áudio de 2 vias) e Pan/Tilt da câmera pelo nosso app (ONVIF).
+- Falar com o bebê pelo A22 (áudio de 2 vias) e Pan/Tilt da MC210 pelo nosso app (ONVIF porta 2020): setas (segura = gira, solta = para) e botões de posição Berço/Quarto/Porta. Durante o giro (e 2–3 s depois), o detector de movimento pausa para não disparar com a própria imagem se movendo.
 - Controle 100% local da tomada Kian (chave local Tuya) e registro de eventos da noite (que horas acordou, por quanto tempo).
 - Segundo celular/tablet como tela adicional (ex.: sala), assistindo ao mesmo stream.
 
@@ -185,7 +194,7 @@ Adicionar **um** servidor pequeno ligado 24h ao lado do roteador. Ele assume o t
 Com o servidor, entram: **Frigate** (detecção de pessoas/movimento por câmera, gravação de eventos), **go2rtc** (vídeo ao vivo com <1 s de atraso para vários aparelhos), **Home Assistant** (periféricos da casa) e **MQTT** (os eventos que acendem telas e disparam avisos). Nessa fase, o aviso de choro/movimento pode chegar também ao **celular pessoal**, mesmo com o app fechado.
 
 ### Fase 3 — Casa conectada e segurança completa
-- Mais câmeras **com RTSP/ONVIF** (internas Mercusys MC210 / Tapo C200/C210; externas com fio das mesmas linhas), cada uma cadastrada na configuração — o app já nasce multi-câmeras (grade ao vivo).
+- Mais câmeras **Mercusys MC210** (mesmo modelo em todos os ambientes = mesma configuração replicada) e, onde precisar, câmeras externas com RTSP/ONVIF — o app já nasce multi-câmeras (grade ao vivo).
 - Rede preparada: servidor no cabo, Wi-Fi 2,4 GHz dedicado às câmeras (ponto de acesso próprio se passar de 3–4 câmeras) e, se o roteador permitir, rede separada (VLAN) para os dispositivos, com internet bloqueada para as câmeras.
 - Periféricos só com protocolo aberto/local: **Matter, Zigbee ou compatível local com Home Assistant**. Para sensores a pilha (porta/janela, presença, temperatura do quarto do bebê), um **dongle Zigbee USB** no servidor (~R$ 150) — bateria dura anos e não congestiona o Wi-Fi.
 - Gravação: eventos no SSD do servidor (gravar 24h contínuo consome ~21 GB/dia/câmera a 2 Mbps — por isso gravamos eventos, não tudo).
@@ -201,10 +210,10 @@ Com o servidor, entram: **Frigate** (detecção de pessoas/movimento por câmera
 
 | Fase | Itens | Estimativa |
 |---|---|---|
-| **Fase 1 (agora)** | Mercusys MC210 (ou Tapo C200/C210/C100) + opcionais microSD Endurance e suporte | **R$ 105–575** |
+| **Fase 1 (agora)** | Mercusys MC210 (já comprada) + opcionais microSD Endurance e suporte | **R$ 105–475** |
 | Fase 1.1 | Só desenvolvimento/ajustes | R$ 0 |
 | Fase 2 (futuro, opcional) | Servidor Pi 4 (kit) **ou** mini PC N100/usado corporativo | ~R$ 600–2.000 conforme a escolha |
-| Fase 3 (futuro, opcional) | Cada câmera extra Tapo + sensores conforme a necessidade | Por item |
+| Fase 3 (futuro, opcional) | Cada câmera extra MC210 + sensores conforme a necessidade | Por item |
 
 ---
 
