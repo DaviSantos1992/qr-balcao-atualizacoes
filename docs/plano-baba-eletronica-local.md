@@ -1,7 +1,7 @@
 # Babá Eletrônica Local — Plano do Projeto
 
 **Sistema próprio de babá eletrônica, só na rede de casa (Wi-Fi local, sem depender de nuvem)**
-Versão 1.3 — 25 de dezembro de 2026 (**projeto fechado para a Mercusys MC210** + seção Modo Viagem com o repetidor TL-WA850RE e adaptações com os equipamentos já disponíveis)
+Versão 1.4 — 26 de dezembro de 2026 (**projeto fechado para a Mercusys MC210** + Modo Viagem com TL-WA850RE + **telas do app aprovadas: 6 essenciais + 2 estados**, ver seção 11)
 Preços consultados em 25/12/2026 no Brasil; valores mudam, confira antes de pagar.
 
 ---
@@ -239,8 +239,7 @@ Por causa das viagens, o nosso app **não depende de IP fixo**: ao abrir, ele lo
 Checklist: ☐ MC210 + fonte 9V ☐ Galaxy A22 + carregador Samsung 15W ☐ Tomada Kian (a do A22) ☐ TL-WA850RE ☐ cabo de rede curto (1–2 m) ☐ suporte/garra da câmera ☐ microSD já na câmera.
 
 **Estojo recomendado:** organizador de eletrônicos **semi-rígido/acolchoado com divisórias removíveis**, interno útil de pelo menos **~27 × 20 × 9 cm** (a MC210 deitada ocupa ~11 × 8 × 8 cm; o A22 vai no bolso plano). Opções avaliadas em 25/12/2026:
-- Organizador dupla camada 27 × 20 × 9 cm, divisórias acolchoadas removíveis (~R$ 79,90): https://uviajante.com/products/organizador-de-cabos-e-eletronicos-para-viagem-impermeavel-e-acolchoado
-- Organizador Roccamare 25 × 19 × 10 cm, divisórias de espuma (~R$ 32,99, Amazon): https://www.amazon.com.br/dp/B0C5GMKNN3
+- Organizador Roccamare 25 × 19 × 10 cm, divisórias de espuma (~R$ 32,99, Amazon — 4,6★/698 avaliações): https://www.amazon.com.br/dp/B0C5GMKNN3 — **só o kit Mercusys**; com a TakTark junto, usar bolsa de câmera ≥ 33 × 24 × 12 cm internos ou um segundo estojo
 - Estojo rígido EVA Elonbo 23,3 × 15 × 6,6 cm (~R$ 118, Amazon) — **só para cabos/carregadores** (raso demais para a MC210): https://www.amazon.com.br/dp/B09Y13TTQ1
 
 Regra: MC210 sempre em nicho acolchoado próprio, lente sem nada encostando; WA850RE e tomadas longe da lente; nada solto batendo.
@@ -281,9 +280,27 @@ Regra: MC210 sempre em nicho acolchoado próprio, lente sem nada encostando; WA8
 - TP-Link TL-WA850RE (modos Repetidor/Access Point, DHCP): https://www.tp-link.com/br/home-networking/range-extender/tl-wa850re/
 - Mercusys MC210 via RTSP/ONVIF (FAQ oficial): https://www.mercusys.com.br/faq-1168/
 - Mercusys — detecção de som/choro (FAQ oficial): https://www.mercusys.com.br/faq-1146/
-- Estojo organizador 27 × 20 × 9 cm (UViajante): https://uviajante.com/products/organizador-de-cabos-e-eletronicos-para-viagem-impermeavel-e-acolchoado
 - Organizador Roccamare 25 × 19 × 10 cm (Amazon): https://www.amazon.com.br/dp/B0C5GMKNN3
 - Raspberry Pi 4 Model B: https://www.raspberrypi.com/products/raspberry-pi-4-model-b/
 - TakTark BM812 (manual, rádio 2,4 GHz sem Wi-Fi): https://manuals.plus/taktark/bm812-baby-monitor-manual
 
-*Documento gerado em 25/12/2026. Preços e estoque variam — confirme nos links antes de comprar.*
+---
+
+## 11. Telas do app (aprovadas em 26/12/2026)
+
+**6 telas essenciais + 2 estados.** Especificação completa em [`telas-do-app.md`](telas-do-app.md); protótipo visual navegável: https://cursor.com/canvas/store-78ec7032-4db8-4c4f-ab2b-ea09b6dbf42c/85aefb2b-127b-48c4-827a-fd8063c4ffe8
+
+| # | Tela/estado | Função em uma linha |
+|---|---|---|
+| 1 | Ao Vivo (home) | Vídeo tela cheia; falar (segurar), PTZ e posições, brilho, soneca |
+| 2 | Configurar Câmera | Descoberta ONVIF sem IP fixo (casa/viagem), Conta da Câmera, teste antes de salvar |
+| 3 | Vigia | Limiar de som, sensibilidade de movimento, tempo de tela acesa (30 s) |
+| 4 | Máscara do Berço | Retângulo do berço sobre a imagem; só movimento ali acende a tela |
+| 5 | Bateria e Tomada | Ciclo 30%–85% na Kian, segurança diária 06h, comando manual |
+| 6 | Ajustes e Diagnóstico | Checklist One UI, fps/atraso/Wi-Fi, reconectar sem fechar o app |
+| E1 | Estado Repouso | Tela apagada vigiando; toque mostra painel escuro de status |
+| E2 | Estado Alerta | Acende sozinha no evento, com motivo e Ouvir/Falar/Silenciar 5 min |
+
+Adiadas: Eventos da noite (Fase 1.1), Gravações (Fase 2), grade multi-câmeras (Fase 3).
+
+*Documento gerado em 25/12/2026, atualizado em 26/12/2026. Preços e estoque variam — confirme nos links antes de comprar.*
