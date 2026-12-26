@@ -5,19 +5,20 @@ Protótipo visual navegável: https://cursor.com/canvas/store-78ec7032-4db8-4c4f
 
 Aparelho dedicado, sempre em **paisagem**, uso noturno ao lado da cama. O app abre direto no **Ao Vivo** — sem tela inicial. Regras que valem para todas as telas: botões grandes (uso sonolento), brilho noturno suave, nada depende de internet (rede local apenas).
 
-**Imagens das telas** (pasta `telas-app/`): [visão geral](telas-app/00-visao-geral.png) · [1 Ao Vivo](telas-app/01-ao-vivo.png) · [2 Configurar Câmera](telas-app/02-configurar-camera.png) · [3 Vigia](telas-app/03-vigia.png) · [4 Máscara do Berço](telas-app/04-mascara-berco.png) · [5 Bateria e Tomada](telas-app/05-bateria-tomada.png) · [6 Ajustes e Diagnóstico](telas-app/06-ajustes-diagnostico.png) · [E1 Repouso](telas-app/07-estado-repouso.png) · [E2 Alerta](telas-app/08-estado-alerta.png)
+**Imagens das telas** (pasta `telas-app/`): [visão geral](telas-app/00-visao-geral.png) · [1 Ao Vivo](telas-app/01-ao-vivo.png) · [1 Ao Vivo — menu aberto](telas-app/09-ao-vivo-menu-aberto.png) · [2 Configurar Câmera](telas-app/02-configurar-camera.png) · [3 Vigia](telas-app/03-vigia.png) · [4 Máscara do Berço](telas-app/04-mascara-berco.png) · [5 Bateria e Tomada](telas-app/05-bateria-tomada.png) · [6 Ajustes e Diagnóstico](telas-app/06-ajustes-diagnostico.png) · [E1 Repouso](telas-app/07-estado-repouso.png) · [E2 Alerta](telas-app/08-estado-alerta.png)
 
 ---
 
-## 1. Ao Vivo (home)
+## 1. Ao Vivo (home) — vídeo limpo, menu escondido
 
-- Vídeo em tela cheia: `stream1` (2K) com a tela acesa; na vigia, o serviço usa o `stream2` (leve).
-- Barra superior discreta: conexão/Wi-Fi local, estado da MC210, relógio, bateria do A22.
-- Controles sobre o vídeo (não são telas novas):
+- **O vídeo ocupa a tela inteira** (`stream1` 2K com a tela acesa; na vigia, o serviço usa o `stream2` leve). Nada de fileira de botões roubando imagem.
+- Só fica visível uma **barrinha fina no topo** (bolinha verde = conectada, nome da câmera, relógio, bateria) e o selo discreto "AO VIVO". Sem tocar por alguns segundos, até esses somem — sobra só o vídeo.
+- **Botão de menu flutuante** (círculo azul, canto inferior direito). Ao tocar, abre a **folha de opções por baixo**, com o vídeo escurecido atrás:
   - **Segurar para falar** — segura: voz sai na MC210; solta: volta a ouvir.
-  - **Mover câmera (PTZ)** — setas (segura = gira, solta = para, via ONVIF porta 2020) e posições salvas **Berço / Quarto / Porta**. Durante o giro e 2–3 s depois, a detecção de movimento pausa.
-  - **Brilho** noturno e **Soneca 5 min** do alerta.
-- Atalhos para Vigia, Bateria e Ajustes.
+  - **Mover câmera** — abre um **joystick circular sobre o vídeo** (arrasta para girar via ONVIF porta 2020; solta, para) e as posições salvas **Berço / Quarto / Porta**. Durante o giro e 2–3 s depois, a detecção de movimento pausa.
+  - **Brilho** noturno, **Soneca 5 min**, e atalhos para **Vigia**, **Bateria** e **Ajustes**.
+  - Tocar fora da folha (no vídeo) fecha e volta ao vídeo limpo.
+- Imagens: [menu fechado](telas-app/01-ao-vivo.png) · [menu aberto](telas-app/09-ao-vivo-menu-aberto.png)
 
 ## 2. Configurar Câmera (assistente)
 

@@ -292,7 +292,7 @@ Regra: MC210 sempre em nicho acolchoado próprio, lente sem nada encostando; WA8
 
 | # | Tela/estado | Função em uma linha |
 |---|---|---|
-| 1 | Ao Vivo (home) | Vídeo tela cheia; falar (segurar), PTZ e posições, brilho, soneca |
+| 1 | Ao Vivo (home) | Vídeo limpo em tela inteira; botão Menu flutuante abre folha inferior (falar, joystick PTZ, brilho, soneca, atalhos) |
 | 2 | Configurar Câmera | Descoberta ONVIF sem IP fixo (casa/viagem), Conta da Câmera, teste antes de salvar |
 | 3 | Vigia | Limiar de som, sensibilidade de movimento, tempo de tela acesa (30 s) |
 | 4 | Máscara do Berço | Retângulo do berço sobre a imagem; só movimento ali acende a tela |
