@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -80,6 +81,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1916,22 +1918,69 @@ private fun MascaraEditor(
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val handlePx = with(density) { 19.dp.toPx() }
-    Box(modifier.onSizeChanged { boxSize = it }) {
-        MaskOverlay(Modifier.fillMaxSize(), false, l, t, r, b)
-        // Arrastar no meio: move o quadro inteiro
-        Box(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectDragGestures { change, drag ->
-                    change.consume()
-                    if (boxSize.width > 0 && boxSize.height > 0) {
-                        onMoveAll(drag.x / boxSize.width, drag.y / boxSize.height)
+    // Um gesto so para tudo: ponta, quadro inteiro ou pinca (antes eram 3 camadas disputando o toque)
+    val cornersNow by rememberUpdatedState(listOf(l to t, r to t, r to b, l to b))
+    val onCornerNow by rememberUpdatedState(onCorner)
+    val onMoveAllNow by rememberUpdatedState(onMoveAll)
+    val onPinchNow by rememberUpdatedState(onPinch)
+    Box(
+        modifier.onSizeChanged { boxSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (boxSize.width == 0 || boxSize.height == 0) return@awaitEachGesture
+                    val w = boxSize.width.toFloat()
+                    val h = boxSize.height.toFloat()
+                    val cornersPx = cornersNow.map { Offset(it.first * w, it.second * h) }
+                    val hitR = 52.dp.toPx()
+                    var target = cornersPx.indexOfFirst { (it - down.position).getDistance() <= hitR }
+                    val inside = down.position.x in cornersPx[0].x..cornersPx[1].x &&
+                        down.position.y in cornersPx[0].y..cornersPx[3].y
+                    var dragging = target >= 0 || inside
+                    var pinching = false
+                    var lastDist = 0f
+                    var lastCx = 0f
+                    var lastCy = 0f
+                    var lastPos = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        if (pressed.size >= 2) {
+                            val cx = pressed.map { it.position.x }.average().toFloat()
+                            val cy = pressed.map { it.position.y }.average().toFloat()
+                            val dx = pressed[0].position.x - pressed[1].position.x
+                            val dy = pressed[0].position.y - pressed[1].position.y
+                            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                            if (pinching && lastDist > 0f && pinchEnabled) {
+                                onPinchNow(dist / lastDist, cx - lastCx, cy - lastCy)
+                            }
+                            pinching = true
+                            lastDist = dist
+                            lastCx = cx
+                            lastCy = cy
+                            lastPos = Offset(cx, cy)
+                            pressed.forEach { it.consume() }
+                        } else if (pinching) {
+                            pressed.forEach { it.consume() }
+                        } else if (dragging) {
+                            val ch = pressed.first()
+                            val delta = ch.position - lastPos
+                            lastPos = ch.position
+                            if (delta != Offset.Zero) {
+                                if (target >= 0) onCornerNow(target, delta.x / w, delta.y / h)
+                                else onMoveAllNow(delta.x / w, delta.y / h)
+                            }
+                            ch.consume()
+                        }
                     }
                 }
             }
-        )
-        // 4 pontas: cada uma se move sozinha
+    ) {
+        MaskOverlay(Modifier.fillMaxSize(), false, l, t, r, b)
+        // 4 pontas (so visual; quem recebe o toque e o gesto unico acima)
         val corners = listOf(l to t, r to t, r to b, l to b)
-        corners.forEachIndexed { idx, (cx, cy) ->
+        corners.forEachIndexed { _, (cx, cy) ->
             Box(
                 Modifier
                     .offset {
@@ -1943,49 +1992,6 @@ private fun MascaraEditor(
                     .size(38.dp).clip(CircleShape)
                     .background(Accent.copy(alpha = 0.9f))
                     .border(2.dp, Color.White, CircleShape)
-                    .pointerInput(idx, boxSize) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            if (boxSize.width > 0 && boxSize.height > 0) {
-                                onCorner(idx, drag.x / boxSize.width, drag.y / boxSize.height)
-                            }
-                        }
-                    }
-            )
-        }
-        // Pinca com 2 dedos: amplia a imagem (so a exibicao). 1 dedo continua nas pontas/quadro.
-        if (pinchEnabled) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitEachGesture {
-                        var pinching = false
-                        var lastDist = 0f
-                        var lastCx = 0f
-                        var lastCy = 0f
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-                            if (pressed.size >= 2) {
-                                val cx = pressed.map { it.position.x }.average().toFloat()
-                                val cy = pressed.map { it.position.y }.average().toFloat()
-                                val dx = pressed[0].position.x - pressed[1].position.x
-                                val dy = pressed[0].position.y - pressed[1].position.y
-                                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
-                                if (pinching && lastDist > 0f) {
-                                    onPinch(dist / lastDist, cx - lastCx, cy - lastCy)
-                                }
-                                pinching = true
-                                lastDist = dist
-                                lastCx = cx
-                                lastCy = cy
-                                pressed.forEach { it.consume() }
-                            } else if (pinching) {
-                                pressed.forEach { it.consume() }
-                            }
-                        }
-                    }
-                }
             )
         }
     }

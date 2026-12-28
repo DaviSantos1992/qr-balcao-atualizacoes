@@ -2,6 +2,10 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.4.1 (28/12/2026)
+
+- **Correção do quadro azul no editor de posições:** ele não arrastava porque três camadas de gesto (pontas, mover o quadro e pinça) disputavam o mesmo toque. O `MascaraEditor` virou um gesto único (`awaitEachGesture`): perto de uma ponta move só ela, dentro do quadro move o quadro, dois dedos fazem a pinça. As pontas viraram só desenho.
+
 ## Versão 1.4.0 (28/12/2026)
 
 - **Bateria mudou de lugar:** a seção Bateria e Tomada (nível real com raio de carregando, limites 30/85 e aviso das 06h) foi inteira para dentro de **Ajustes**, abaixo das informações existentes. O botão Bateria saiu do menu.
