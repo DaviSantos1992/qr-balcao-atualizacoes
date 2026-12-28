@@ -3,7 +3,12 @@ package com.baba.local
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.BatteryManager
+import android.os.Vibrator
+import android.view.TextureView
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,6 +20,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,7 +55,9 @@ import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Visibility
@@ -60,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +82,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntOffset
@@ -91,7 +103,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class Screen { LIVE, CAMERA, VIGIA, MASCARA, BATERIA, AJUSTES, REPOUSO, ALERTA }
+private enum class Screen { LIVE, CAMERA, VIGIA, MASCARA, BATERIA, AJUSTES, REPOUSO, ALERTA, POSICOES }
+private enum class ConnState { CONNECTING, OK, LOST, NO_CAMERA }
 
 private class Prefs(context: Context) {
     private val p = context.getSharedPreferences("baba", Context.MODE_PRIVATE)
@@ -104,9 +117,6 @@ private class Prefs(context: Context) {
     var pass: String
         get() = p.getString("pass", "") ?: ""
         set(v) = p.edit().putString("pass", v).apply()
-    var demo: Boolean
-        get() = p.getBoolean("demo", true)
-        set(v) = p.edit().putBoolean("demo", v).apply()
     var liveStream: String
         get() = p.getString("liveStream", "stream1") ?: "stream1"
         set(v) = p.edit().putString("liveStream", v).apply()
@@ -131,18 +141,37 @@ private class Prefs(context: Context) {
     var highLim: Int
         get() = p.getInt("highLim", 85)
         set(v) = p.edit().putInt("highLim", v).apply()
-    var maskCx: Float
-        get() = p.getFloat("maskCx", 0.55f)
-        set(v) = p.edit().putFloat("maskCx", v).apply()
-    var maskCy: Float
-        get() = p.getFloat("maskCy", 0.62f)
-        set(v) = p.edit().putFloat("maskCy", v).apply()
-    var maskW: Float
-        get() = p.getFloat("maskW", 0.38f)
-        set(v) = p.edit().putFloat("maskW", v).apply()
-    var maskH: Float
-        get() = p.getFloat("maskH", 0.36f)
-        set(v) = p.edit().putFloat("maskH", v).apply()
+    // Quadro do berço: 4 cantos livres (esquerda, topo, direita, baixo), 0..1
+    var maskL: Float
+        get() = p.getFloat("maskL", 0.36f)
+        set(v) = p.edit().putFloat("maskL", v).apply()
+    var maskT: Float
+        get() = p.getFloat("maskT", 0.42f)
+        set(v) = p.edit().putFloat("maskT", v).apply()
+    var maskR: Float
+        get() = p.getFloat("maskR", 0.74f)
+        set(v) = p.edit().putFloat("maskR", v).apply()
+    var maskB: Float
+        get() = p.getFloat("maskB", 0.80f)
+        set(v) = p.edit().putFloat("maskB", v).apply()
+    var listenOn: Boolean
+        get() = p.getBoolean("listenOn", true)
+        set(v) = p.edit().putBoolean("listenOn", v).apply()
+    var bootStart: Boolean
+        get() = p.getBoolean("bootStart", true)
+        set(v) = p.edit().putBoolean("bootStart", v).apply()
+    var ptzToken1: String
+        get() = p.getString("ptzToken1", "") ?: ""
+        set(v) = p.edit().putString("ptzToken1", v).apply()
+    var ptzToken2: String
+        get() = p.getString("ptzToken2", "") ?: ""
+        set(v) = p.edit().putString("ptzToken2", v).apply()
+    var ptzToken3: String
+        get() = p.getString("ptzToken3", "") ?: ""
+        set(v) = p.edit().putString("ptzToken3", v).apply()
+    var eventLog: String
+        get() = p.getString("eventLog", "") ?: ""
+        set(v) = p.edit().putString("eventLog", v).apply()
 }
 
 private val Accent = Color(0xFF3B82C4)
@@ -168,6 +197,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
         setContent {
@@ -181,52 +217,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DemoNursery(modifier: Modifier = Modifier, showMask: Boolean = false, alert: Boolean = false,
-                        maskCx: Float = 0.55f, maskCy: Float = 0.62f, maskW: Float = 0.38f, maskH: Float = 0.36f) {
-    Canvas(modifier = modifier.background(Color(0xFF1C2428))) {
-        val w = size.width
-        val h = size.height
-        val line = Color(0xFF9AA7B4)
-        drawRect(line, topLeft = Offset(w * 0.05f, h * 0.08f), size = Size(w * 0.16f, h * 0.30f), style = Stroke(3f))
-        drawLine(line, Offset(w * 0.13f, h * 0.08f), Offset(w * 0.13f, h * 0.38f), 3f)
-        drawCircle(line, center = Offset(w * 0.88f, h * 0.16f), radius = 18f, style = Stroke(3f))
-        // berço
-        val cx = w * 0.32f
-        val cy = h * 0.42f
-        val cw = w * 0.52f
-        val ch = h * 0.44f
-        drawRect(Color(0xFFC3CEDA), topLeft = Offset(cx, cy), size = Size(cw, ch), style = Stroke(5f))
-        var bx = cx + 24f
-        while (bx < cx + cw - 8f) {
-            drawLine(Color(0xFFA6B2C0), Offset(bx, cy + 12f), Offset(bx, cy + ch - 12f), 5f)
-            bx += 34f
-        }
-        drawOval(Color(0xFFD3DCE6), topLeft = Offset(cx + cw * 0.28f, cy + ch * 0.38f), size = Size(cw * 0.30f, ch * 0.20f))
-        drawCircle(Color(0xFFDDE6EF), center = Offset(cx + cw * 0.33f, cy + ch * 0.42f), radius = 15f)
-        if (showMask) {
-            val mw = w * maskW
-            val mh = h * maskH
-            val mx = w * maskCx - mw / 2
-            val my = h * maskCy - mh / 2
-            drawRect(if (alert) AlertRed else Color(0xFF39B8C9), topLeft = Offset(mx, my), size = Size(mw, mh), style = Stroke(4f))
-        }
-    }
-}
-
-@Composable
 private fun MaskOverlay(modifier: Modifier = Modifier, alert: Boolean = false,
-                        maskCx: Float = 0.55f, maskCy: Float = 0.62f, maskW: Float = 0.38f, maskH: Float = 0.36f) {
+                        maskL: Float = 0.36f, maskT: Float = 0.42f, maskR: Float = 0.74f, maskB: Float = 0.80f) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val rectW = w * maskW
-        val rectH = h * maskH
+        val color = if (alert) AlertRed else Color(0xFF39B8C9)
         drawRect(
-            if (alert) AlertRed else Color(0xFF39B8C9),
-            topLeft = Offset(w * maskCx - rectW / 2, h * maskCy - rectH / 2),
-            size = Size(rectW, rectH),
+            color,
+            topLeft = Offset(w * maskL, h * maskT),
+            size = Size(w * (maskR - maskL), h * (maskB - maskT)),
             style = Stroke(5f)
         )
+        listOf(
+            Offset(w * maskL, h * maskT), Offset(w * maskR, h * maskT),
+            Offset(w * maskL, h * maskB), Offset(w * maskR, h * maskB)
+        ).forEach { drawCircle(color, radius = 9f, center = it) }
     }
 }
 
@@ -241,13 +247,29 @@ private class VlcHolder(context: Context) {
         arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0")
     )
     val player: MediaPlayer = MediaPlayer(libVlc)
+    private var lastUri: String? = null
+    private var lastOnConn: ((ConnState) -> Unit)? = null
+    var muted: Boolean = false
 
-    fun play(uri: String, onStatus: (String) -> Unit) {
+    fun applyMuted(m: Boolean) {
+        muted = m
+        runCatching { player.setVolume(if (m) 0 else 100) }
+    }
+
+    fun reconnect() {
+        val uri = lastUri ?: return
+        val cb = lastOnConn ?: return
+        play(uri, cb)
+    }
+
+    fun play(uri: String, onConn: (ConnState) -> Unit) {
+        lastUri = uri
+        lastOnConn = onConn
         player.setEventListener { event ->
             when (event.type) {
-                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
-                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
-                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
+                MediaPlayer.Event.Playing -> onConn(ConnState.OK)
+                MediaPlayer.Event.Opening, MediaPlayer.Event.Buffering -> onConn(ConnState.CONNECTING)
+                MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> onConn(ConnState.LOST)
             }
         }
         val media = Media(libVlc, android.net.Uri.parse(uri))
@@ -256,6 +278,7 @@ private class VlcHolder(context: Context) {
         player.media = media
         media.release()
         player.play()
+        runCatching { player.setVolume(if (muted) 0 else 100) }
     }
 
     fun attach(layout: VLCVideoLayout) {
@@ -268,19 +291,90 @@ private class VlcHolder(context: Context) {
     }
 }
 
+/**
+ * Monitor da vigia: segundo player (stream2, mudo) ligado a um TextureView
+ * escondido na tela de repouso. Compara os quadros de verdade, só dentro do
+ * quadro do berço, e devolve a intensidade do movimento (0..1).
+ */
+private class FrameMonitor(context: Context) {
+    private val libVlc = LibVLC(
+        context,
+        arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0")
+    )
+    private val player: MediaPlayer = MediaPlayer(libVlc)
+    private var view: TextureView? = null
+    private var prev: IntArray? = null
+
+    fun start(textureView: TextureView, uri: String) {
+        view = textureView
+        prev = null
+        runCatching {
+            player.setVolume(0)
+            player.vlcVout.setVideoView(textureView)
+            player.vlcVout.attachViews()
+            val media = Media(libVlc, android.net.Uri.parse(uri))
+            media.addOption(":rtsp-tcp")
+            media.addOption(":network-caching=250")
+            player.media = media
+            media.release()
+            player.play()
+        }
+    }
+
+    fun stop() {
+        runCatching { player.stop() }
+        runCatching { player.vlcVout.detachViews() }
+        view = null
+        prev = null
+    }
+
+    /** Diferença média (0..1) entre o quadro atual e o anterior, só dentro do quadro do berço. */
+    fun motionLevel(l: Float, t: Float, r: Float, b: Float): Float? {
+        val bmp = try { view?.bitmap } catch (e: Exception) { null } ?: return null
+        val small = Bitmap.createScaledBitmap(bmp, 48, 27, true)
+        if (small !== bmp) bmp.recycle()
+        val w = 48
+        val h = 27
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        small.recycle()
+        val gray = IntArray(w * h) { i ->
+            val c = px[i]
+            ((android.graphics.Color.red(c) + android.graphics.Color.green(c) + android.graphics.Color.blue(c)) / 3)
+        }
+        val before = prev
+        prev = gray
+        if (before == null) return null
+        val x0 = (l * w).roundToInt().coerceIn(0, w - 1)
+        val x1 = (r * w).roundToInt().coerceIn(x0 + 1, w)
+        val y0 = (t * h).roundToInt().coerceIn(0, h - 1)
+        val y1 = (b * h).roundToInt().coerceIn(y0 + 1, h)
+        var sum = 0L
+        var n = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            sum += kotlin.math.abs(gray[y * w + x] - before[y * w + x])
+            n++
+        }
+        return if (n == 0) null else (sum.toFloat() / n / 255f)
+    }
+}
+
 @Composable
-private fun VideoBox(vlc: VlcHolder, ip: String, user: String, pass: String, stream: String, demo: Boolean,
+private fun VideoBox(vlc: VlcHolder, ip: String, user: String, pass: String, stream: String,
                      modifier: Modifier = Modifier, showMask: Boolean = false, alert: Boolean = false,
-                     maskCx: Float = 0.55f, maskCy: Float = 0.62f, maskW: Float = 0.38f, maskH: Float = 0.36f,
-                     onStatus: (String) -> Unit = {}) {
-    if (demo || ip.isBlank()) {
-        DemoNursery(modifier, showMask, alert, maskCx, maskCy, maskW, maskH)
+                     maskL: Float = 0.36f, maskT: Float = 0.42f, maskR: Float = 0.74f, maskB: Float = 0.80f,
+                     onConn: (ConnState) -> Unit = {}) {
+    if (ip.isBlank()) {
+        LaunchedEffect(Unit) { onConn(ConnState.NO_CAMERA) }
+        Box(modifier.background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
+            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
         return
     }
     LaunchedEffect(ip, user, pass, stream) {
-        onStatus("Conectando em rtsp://$ip:554/$stream …")
+        onConn(ConnState.CONNECTING)
         val uri = "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$stream"
-        vlc.play(uri, onStatus)
+        vlc.play(uri, onConn)
     }
     DisposableEffect(Unit) {
         onDispose { vlc.detachAndStop() }
@@ -294,7 +388,7 @@ private fun VideoBox(vlc: VlcHolder, ip: String, user: String, pass: String, str
             modifier = Modifier.fillMaxSize()
         )
         if (showMask) {
-            MaskOverlay(Modifier.fillMaxSize(), alert, maskCx, maskCy, maskW, maskH)
+            MaskOverlay(Modifier.fillMaxSize(), alert, maskL, maskT, maskR, maskB)
         }
     }
 }
@@ -314,14 +408,14 @@ private fun Tile(label: String, modifier: Modifier = Modifier, primary: Boolean 
 private fun IconTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(58.dp),
+        modifier = modifier.height(46.dp),
         shape = RoundedCornerShape(14.dp),
         colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
         else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
-            Text(label, fontSize = 9.sp)
+            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+            Text(label, fontSize = 8.sp)
         }
     }
 }
@@ -363,7 +457,7 @@ private fun batteryPct(context: Context): Int {
 
 
 @Composable
-private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier, onMove: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var knob by remember { mutableStateOf(Offset.Zero) }
     Box(
@@ -392,6 +486,7 @@ private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: M
                         val now = System.currentTimeMillis()
                         if (ptz != null && (qx != lastQx || qy != lastQy) && now - lastSend > 200) {
                             lastSend = now; lastQx = qx; lastQy = qy
+                            onMove()
                             if (kotlin.math.abs(qx) < 0.2f && kotlin.math.abs(qy) < 0.2f) {
                                 scope.launch { ptz.stop() }
                             } else {
@@ -422,14 +517,14 @@ private fun BabaApp() {
     var ip by remember { mutableStateOf(prefs.ip) }
     var user by remember { mutableStateOf(prefs.user) }
     var pass by remember { mutableStateOf(prefs.pass) }
-    var demo by remember { mutableStateOf(prefs.demo || prefs.ip.isBlank()) }
     var liveStream by remember { mutableStateOf(prefs.liveStream) }
-    var status by remember { mutableStateOf(if (demo) "Modo demonstração: testando as telas sem câmera" else "Pronto") }
+    var status by remember { mutableStateOf("Pronto") }
     var menuOpen by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
     var brightness by remember { mutableFloatStateOf(0.7f) }
     var brightOpen by remember { mutableStateOf(false) }
     var fillMode by remember { mutableStateOf(false) }
+    var connState by remember { mutableStateOf(if (prefs.ip.isBlank()) ConnState.NO_CAMERA else ConnState.CONNECTING) }
     LaunchedEffect(brightness) {
         (context as? android.app.Activity)?.let { act ->
             val attrs = act.window.attributes
@@ -440,11 +535,72 @@ private fun BabaApp() {
     var ptzOpen by remember { mutableStateOf(false) }
     var motive by remember { mutableStateOf("Som (choro)") }
     var lastEvent by remember { mutableStateOf("nenhum evento ainda") }
+    var eventLog by remember { mutableStateOf(prefs.eventLog) }
+    var silencedUntil by remember { mutableLongStateOf(0L) }
+    var listenOn by remember { mutableStateOf(prefs.listenOn) }
+    var lastPtzMoveAt by remember { mutableLongStateOf(0L) }
+    var bercouReturned by remember { mutableStateOf(false) }
+    var reconnectAttempts by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val vlc = remember { VlcHolder(context.applicationContext) }
+    val monitor = remember { FrameMonitor(context.applicationContext) }
 
-    val ptz = remember(ip, user, pass, demo) {
-        if (!demo && ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
+    val ptz = remember(ip, user, pass) {
+        if (ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
+    }
+
+    fun triggerAlert(kindLabel: String) {
+        if (System.currentTimeMillis() < silencedUntil) return
+        motive = kindLabel
+        val nowTxt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        lastEvent = "$nowTxt · $kindLabel"
+        val lines = (listOf(lastEvent) + eventLog.split("\n").filter { it.isNotBlank() }).take(6)
+        eventLog = lines.joinToString("\n")
+        prefs.eventLog = eventLog
+        runCatching {
+            (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.vibrate(400)
+            ToneGenerator(AudioManager.STREAM_ALARM, 80).startTone(ToneGenerator.TONE_PROP_BEEP, 350)
+        }
+        screen = Screen.ALERTA
+    }
+
+    // Reconexão automática: caiu -> tenta de novo; se o IP mudou (viagem), procura a câmera de novo
+    LaunchedEffect(connState) {
+        if (connState == ConnState.OK) reconnectAttempts = 0
+        if (connState == ConnState.LOST && ip.isNotBlank()) {
+            status = "Conexão caiu — tentando de novo…"
+            delay(3000)
+            reconnectAttempts++
+            if (reconnectAttempts >= 3) {
+                val found = OnvifPtz.discover()
+                if (found != null && found != ip) {
+                    ip = found
+                    prefs.ip = found
+                    status = "Câmera encontrada no novo endereço: $found"
+                    reconnectAttempts = 0
+                    return@LaunchedEffect
+                }
+                reconnectAttempts = 0
+            }
+            vlc.reconnect()
+        }
+    }
+
+    // Ouvir o quarto: aplica o mudo no player principal
+    LaunchedEffect(listenOn) { vlc.applyMuted(!listenOn) }
+
+    // Retorno automático ao Berço: 30 s depois de soltar o joystick, se houver posição salva
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            val token = prefs.ptzToken1
+            if (screen == Screen.LIVE && token.isNotBlank() && lastPtzMoveAt > 0L && !bercouReturned &&
+                System.currentTimeMillis() - lastPtzMoveAt > 30_000
+            ) {
+                bercouReturned = true
+                scope.launch { runCatching { ptz?.gotoPreset(token) } }
+            }
+        }
     }
 
     // ---- Atualização obrigatória ao abrir ----
@@ -507,19 +663,13 @@ private fun BabaApp() {
         return
     }
 
-    fun simulate(kind: String) {
-        motive = kind
-        lastEvent = "$kind · ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())}"
-        screen = Screen.ALERTA
-    }
-
     when (screen) {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
-                VideoBox(vlc, ip, user, pass, liveStream, demo,
+                VideoBox(vlc, ip, user, pass, liveStream,
                     if (fillMode) Modifier.fillMaxSize().graphicsLayer { scaleX = 1.28f; scaleY = 1.28f }
                     else Modifier.fillMaxSize(),
-                    onStatus = { status = it })
+                    onConn = { connState = it })
                 // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas
                 Box(
                     Modifier.fillMaxSize().pointerInput(Unit) {
@@ -528,22 +678,40 @@ private fun BabaApp() {
                         })
                     }
                 )
+                // Pilula Ao vivo: fixa na tela, cor mostra o estado da conexao
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.45f)
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(9.dp).clip(CircleShape).background(
+                                when (connState) {
+                                    ConnState.OK -> GoodGreen
+                                    ConnState.CONNECTING -> Color(0xFFE0A63C)
+                                    ConnState.LOST -> AlertRed
+                                    ConnState.NO_CAMERA -> Color(0xFFE0A63C)
+                                }
+                            )
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when (connState) {
+                                ConnState.OK -> "Ao vivo"
+                                ConnState.CONNECTING -> "Conectando…"
+                                ConnState.LOST -> "Reconectando…"
+                                ConnState.NO_CAMERA -> "Sem câmera"
+                            },
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 if (chromeVisible) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(if (demo) Color(0xFFE0A63C) else GoodGreen))
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(if (ip.isBlank()) AlertRed else GoodGreen))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (demo) "DEMONSTRAÇÃO" else "MC210 · Berço", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Surface(
-                        modifier = Modifier.align(Alignment.Center),
-                        shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.45f)
-                    ) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(AlertRed))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Ao vivo", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        Text(if (ip.isBlank()) "Sem câmera" else "MC210 · Berço", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", Modifier.align(Alignment.CenterEnd), fontSize = 12.sp, color = Color(0xFFD7E1EC))
                 }
@@ -556,33 +724,33 @@ private fun BabaApp() {
                 }
 
                 if (chromeVisible && !menuOpen) {
-                    DragJoystick(ptz, { status = it }, Modifier.align(Alignment.BottomStart).padding(16.dp))
+                    DragJoystick(ptz, { status = it }, Modifier.align(Alignment.BottomStart).padding(16.dp), onMove = { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = false })
                 }
 
                 if (menuOpen) {
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Color(0xF0141B23)).padding(horizontal = 12.dp, vertical = 10.dp)
+                            .background(Color(0xF0141B23)).padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { menuOpen = false }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
-                            Text("Opções", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                            Text("toque no vídeo para fechar", fontSize = 11.sp, color = Color(0xFF9AA7B4))
-                        }
-                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IconTile(Icons.Filled.Mic, "Falar", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
                             IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen }
-                            IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            IconTile(if (listenOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (listenOn) "Ouvir" else "Mudo", Modifier.weight(1f)) {
+                                listenOn = !listenOn; prefs.listenOn = listenOn
+                            }
+                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode }
                             IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconTile(Icons.Filled.Place, "Posições", Modifier.weight(1f)) { menuOpen = false; screen = Screen.POSICOES }
+                            IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
                             IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
                             IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
-                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode; status = if (fillMode) "Tela: preencher (corta um pouco em cima/embaixo)" else "Tela: ajustar (imagem inteira, com faixas)" }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             IconTile(Icons.Filled.Close, "Fechar", Modifier.weight(1f)) { menuOpen = false }
+                            Spacer(Modifier.weight(3f))
                         }
                         if (brightOpen) {
                             Spacer(Modifier.height(10.dp))
@@ -591,10 +759,6 @@ private fun BabaApp() {
                                 Slider(brightness, { brightness = it }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
                                 Text("${(brightness * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
-                        }
-                        if (status.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(status, fontSize = 12.sp, color = Color(0xFF9AA7B4))
                         }
                     }
                 }
@@ -634,8 +798,6 @@ private fun BabaApp() {
                     FilterChip(selected = liveStream == "stream1", onClick = { liveStream = "stream1" }, label = { Text("stream1 · 2K") })
                     FilterChip(selected = liveStream == "stream2", onClick = { liveStream = "stream2" }, label = { Text("stream2 · leve") })
                     Spacer(Modifier.weight(1f))
-                    Text("Demonstração sem câmera")
-                    Switch(checked = demo, onCheckedChange = { demo = it })
                 }
                 if (testResult.isNotBlank()) Text(testResult, Modifier.padding(vertical = 8.dp), color = Color(0xFFE0A63C))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -650,13 +812,13 @@ private fun BabaApp() {
                         }
                     }) { Text("Testar vídeo e movimento") }
                     Button(onClick = {
-                        prefs.ip = ip; prefs.user = user; prefs.pass = pass; prefs.demo = demo; prefs.liveStream = liveStream
+                        prefs.ip = ip; prefs.user = user; prefs.pass = pass; prefs.liveStream = liveStream
                         status = "Câmera salva"
                         screen = Screen.LIVE
                     }) { Text("Salvar e ir ao Ao Vivo") }
                     OutlinedButton(onClick = { screen = Screen.LIVE }) { Text("Cancelar") }
                 }
-                Text("Só salve depois que o teste responder. O app não guarda IP como verdade absoluta: em viagem, use Procurar de novo.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                Text("Confira o resultado do teste de conexão antes de salvar. Em viagem, use Procurar de novo nesta rede.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = Color(0xFF9AA7B4))
             }
         }
 
@@ -688,7 +850,19 @@ private fun BabaApp() {
                         }
                         Text("Sensibilidade: ${motionSens.roundToInt()}", fontSize = 13.sp, color = Color(0xFF9AA7B4))
                         Slider(motionSens, { motionSens = it; prefs.motionSens = it.roundToInt() }, valueRange = 0f..100f)
-                        OutlinedButton(onClick = { screen = Screen.MASCARA }) { Text("Ajustar máscara do berço") }
+                        OutlinedButton(onClick = { screen = Screen.MASCARA }) { Text("Ajustar quadro do berço") }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "A vigia roda na tela Soneca/Repouso: o movimento é medido nos quadros dentro do quadro do berço e o som/choro é detectado pela própria câmera. Ao detectar, esta tela acende no Alerta, vibra, apita e anota o horário abaixo.",
+                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                )
+                if (eventLog.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Últimos eventos", fontWeight = FontWeight.SemiBold)
+                    eventLog.split("\n").filter { it.isNotBlank() }.forEach {
+                        Text("• $it", Modifier.padding(top = 3.dp), fontSize = 13.sp, color = Color(0xFFC9D4E0))
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -700,31 +874,110 @@ private fun BabaApp() {
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { screen = Screen.LIVE }) { Text("Voltar ao Ao Vivo") }
                 }
-                Text("Nesta versão de teste os limiares ficam salvos; a detecção automática entra ligada ao stream na próxima etapa.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = Color(0xFFE0A63C))
             }
         }
 
         Screen.MASCARA -> {
-            var cx by remember { mutableFloatStateOf(prefs.maskCx) }
-            var cy by remember { mutableFloatStateOf(prefs.maskCy) }
-            var mw by remember { mutableFloatStateOf(prefs.maskW) }
-            var mh by remember { mutableFloatStateOf(prefs.maskH) }
+            var ml by remember { mutableFloatStateOf(prefs.maskL) }
+            var mt by remember { mutableFloatStateOf(prefs.maskT) }
+            var mr by remember { mutableFloatStateOf(prefs.maskR) }
+            var mb by remember { mutableFloatStateOf(prefs.maskB) }
             Column(Modifier.fillMaxSize().padding(14.dp)) {
-                BackTitle("4 · Máscara do Berço — arraste o retângulo") { screen = Screen.VIGIA }
+                BackTitle("4 · Quadro do Berço — arraste cada ponta") { screen = Screen.VIGIA }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Cada canto se move sozinho, igual ao app da câmera: arraste uma ponta para mudar só ela. Arrastar no meio move o quadro inteiro. É dentro deste quadro que a vigia percebe movimento.",
+                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                )
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VideoBox(vlc, ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
-                    BoxWithMask(cx, cy, mw, mh) { dx, dy -> cx = (cx + dx).coerceIn(0.15f, 0.9f); cy = (cy + dy).coerceIn(0.2f, 0.85f) }
+                    VideoBox(vlc, ip, user, pass, "stream2", Modifier.fillMaxSize())
+                    MascaraEditor(
+                        ml, mt, mr, mb,
+                        onCorner = { idx, dx, dy ->
+                            when (idx) {
+                                0 -> { ml = (ml + dx).coerceIn(0f, mr - 0.08f); mt = (mt + dy).coerceIn(0f, mb - 0.08f) }
+                                1 -> { mr = (mr + dx).coerceIn(ml + 0.08f, 1f); mt = (mt + dy).coerceIn(0f, mb - 0.08f) }
+                                2 -> { mr = (mr + dx).coerceIn(ml + 0.08f, 1f); mb = (mb + dy).coerceIn(mt + 0.08f, 1f) }
+                                3 -> { ml = (ml + dx).coerceIn(0f, mr - 0.08f); mb = (mb + dy).coerceIn(mt + 0.08f, 1f) }
+                            }
+                        },
+                        onMoveAll = { dx, dy ->
+                            val w = mr - ml
+                            val h = mb - mt
+                            ml = (ml + dx).coerceIn(0f, 1f - w)
+                            mt = (mt + dy).coerceIn(0f, 1f - h)
+                            mr = ml + w
+                            mb = mt + h
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tamanho:", fontWeight = FontWeight.SemiBold)
-                    FilterChip(selected = mw == 0.26f, onClick = { mw = 0.26f; mh = 0.26f }, label = { Text("Menor") })
-                    FilterChip(selected = mw == 0.38f, onClick = { mw = 0.38f; mh = 0.36f }, label = { Text("Berço") })
-                    FilterChip(selected = mw == 0.52f, onClick = { mw = 0.52f; mh = 0.48f }, label = { Text("Maior") })
+                    OutlinedButton(onClick = { ml = 0.36f; mt = 0.42f; mr = 0.74f; mb = 0.80f }) { Text("Começar de novo") }
                     Spacer(Modifier.weight(1f))
-                    Button(onClick = { prefs.maskCx = cx; prefs.maskCy = cy; prefs.maskW = mw; prefs.maskH = mh; screen = Screen.VIGIA }) { Text("Salvar máscara") }
+                    Button(onClick = { prefs.maskL = ml; prefs.maskT = mt; prefs.maskR = mr; prefs.maskB = mb; screen = Screen.VIGIA }) { Text("Salvar quadro") }
                 }
+            }
+        }
+
+        Screen.POSICOES -> {
+            var tokens by remember { mutableStateOf(listOf(prefs.ptzToken1, prefs.ptzToken2, prefs.ptzToken3)) }
+            val names = listOf("Berço", "Porta", "Trocador")
+            Column(Modifier.fillMaxSize().padding(14.dp)) {
+                BackTitle("Posições da câmera") { screen = Screen.LIVE }
+                Spacer(Modifier.height(6.dp))
+                VideoBox(vlc, ip, user, pass, liveStream, Modifier.fillMaxWidth().weight(1f), showMask = true,
+                    maskL = prefs.maskL, maskT = prefs.maskT, maskR = prefs.maskR, maskB = prefs.maskB)
+                Spacer(Modifier.height(8.dp))
+                names.forEachIndexed { idx, name ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text(if (tokens[idx].isBlank()) "não salva" else "salva", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                        Button(onClick = {
+                            if (ptz == null) { status = "Configure a câmera primeiro"; return@Button }
+                            scope.launch {
+                                val token = tokens[idx].ifBlank {
+                                    runCatching { ptz.getPresets()[name] }.getOrNull().orEmpty()
+                                }
+                                if (token.isBlank()) {
+                                    status = "Posição $name ainda não foi salva"
+                                } else {
+                                    runCatching { ptz.gotoPreset(token) }
+                                        .onSuccess { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = name == "Berço"; status = "Câmera indo para $name" }
+                                        .onFailure { status = "Ir para $name falhou: ${it.message}" }
+                                }
+                            }
+                        }) { Text("Ir") }
+                        OutlinedButton(onClick = {
+                            if (ptz == null) { status = "Configure a câmera primeiro"; return@OutlinedButton }
+                            status = "Salvando a vista atual como $name…"
+                            scope.launch {
+                                runCatching { ptz.setPreset(name) }
+                                    .onSuccess { token ->
+                                        val nt = tokens.toMutableList(); nt[idx] = token; tokens = nt
+                                        when (idx) {
+                                            0 -> prefs.ptzToken1 = token
+                                            1 -> prefs.ptzToken2 = token
+                                            else -> prefs.ptzToken3 = token
+                                        }
+                                        status = "Posição $name salva nesta vista"
+                                    }
+                                    .onFailure { status = "Salvar $name falhou: ${it.message}" }
+                            }
+                        }) { Text("Salvar aqui") }
+                    }
+                }
+                Text(status, Modifier.padding(top = 6.dp), fontSize = 13.sp, color = Color(0xFFE0A63C))
+                Text(
+                    "Para salvar: mova a câmera com o joystick no Ao Vivo até a vista desejada, volte aqui e toque em Salvar aqui. Com o Berço salvo, a câmera volta sozinha para ele 30 s depois de você mexer no joystick.",
+                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                )
             }
         }
 
@@ -750,7 +1003,7 @@ private fun BabaApp() {
                 }
                 Spacer(Modifier.height(12.dp))
                 Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF2A2118)) {
-                    Text("Tomada Kian: nesta versão de teste os limites ficam salvos, mas o comando automático da tomada (Tuya local) entra na próxima etapa. Até lá, a programação das 06h segue no Smart Life.",
+                    Text("Os limites ficam salvos neste aparelho. A programação de segurança das 06h segue configurada no app Smart Life da tomada.",
                         Modifier.padding(12.dp), fontSize = 13.sp, color = Color(0xFFE0A63C))
                 }
                 Spacer(Modifier.height(12.dp))
@@ -774,7 +1027,7 @@ private fun BabaApp() {
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text("Diagnóstico agora", fontWeight = FontWeight.SemiBold)
                         listOf(
-                            "Modo" to if (demo) "demonstração (sem câmera)" else "câmera real",
+                            "Estado da conexão" to when (connState) { ConnState.OK -> "conectada"; ConnState.CONNECTING -> "conectando"; ConnState.LOST -> "sem conexão"; ConnState.NO_CAMERA -> "não configurada" },
                             "Câmera" to ip.ifBlank { "não configurada" },
                             "Stream ao vivo" to liveStream,
                             "Bateria do A22" to "${batteryPct(context)}%",
@@ -788,10 +1041,23 @@ private fun BabaApp() {
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                Text("Aparelho dedicado (A22)", fontWeight = FontWeight.SemiBold)
+                var bootOn by remember { mutableStateOf(prefs.bootStart) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Abrir a babá sozinha ao ligar/reiniciar o aparelho", Modifier.weight(1f), fontSize = 14.sp, color = Color(0xFFC9D4E0))
+                    Switch(bootOn, { bootOn = it; prefs.bootStart = it })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        runCatching { (context as? android.app.Activity)?.startLockTask() }
+                            .onSuccess { status = "App fixado nesta tela" }
+                            .onFailure { status = "Fixar não foi permitido neste aparelho" }
+                    }) { Text("Fixar o app nesta tela") }
+                    Text("Para desfixar: botões Voltar + Aplicativos recentes juntos.", fontSize = 12.sp, color = Color(0xFF9AA7B4), modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { simulate("Som (choro)") }) { Text("Simular choro (teste)") }
-                    Button(onClick = { simulate("Movimento no berço") }) { Text("Simular movimento (teste)") }
-                    OutlinedButton(onClick = { screen = Screen.REPOUSO }) { Text("Testar repouso") }
+                    OutlinedButton(onClick = { screen = Screen.REPOUSO }) { Text("Ir para o repouso") }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { screen = Screen.LIVE }) { Text("Voltar ao Ao Vivo") }
                 }
@@ -800,20 +1066,74 @@ private fun BabaApp() {
 
         Screen.REPOUSO -> {
             var now by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
-            LaunchedEffect(Unit) { while (true) { now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()); delay(1000) } }
-            Column(Modifier.fillMaxSize().background(Color.Black), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(now, fontSize = 72.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD7E1EC))
-                Spacer(Modifier.height(8.dp))
-                Surface(shape = RoundedCornerShape(20.dp), color = Accent) {
-                    Text("Monitorando — som e movimento ativos", Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val uri = remember(ip, user, pass) {
+                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/stream2"
+            }
+            // Vigia real: quadros do stream leve (movimento no quadro) + eventos da camera (som/movimento)
+            DisposableEffect(ip) {
+                onDispose { monitor.stop() }
+            }
+            LaunchedEffect(Unit) {
+                var hits = 0
+                val needHits = 2
+                while (true) {
+                    now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    if (ip.isNotBlank() && prefs.motionOn) {
+                        val level = monitor.motionLevel(prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
+                        val threshold = 0.10f - prefs.motionSens * 0.0008f
+                        if (level != null && level > threshold) {
+                            hits++
+                            if (hits >= needHits) {
+                                hits = 0
+                                triggerAlert("Movimento no berço")
+                            }
+                        } else if (level != null) {
+                            hits = 0
+                        }
+                    }
+                    delay(800)
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("Último evento: $lastEvent", color = Color(0xFF9AA7B4), fontSize = 14.sp)
-                Text("Bateria ${batteryPct(context)}% · ${if (demo) "demonstração" else "MC210 conectada"}", color = Color(0xFF5F6E7E), fontSize = 13.sp)
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { screen = Screen.LIVE }) { Text("Tocar para ver o bebê") }
-                    OutlinedButton(onClick = { simulate("Som (choro)") }) { Text("Simular evento") }
+            }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    if (ip.isNotBlank() && ptz != null) {
+                        val kinds = runCatching { ptz.pullEventKinds() }.getOrDefault(emptyList())
+                        if ("sound" in kinds && prefs.soundOn) triggerAlert("Som (choro)")
+                        else if ("motion" in kinds && prefs.motionOn) triggerAlert("Movimento no berço")
+                    }
+                    delay(2500)
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                if (ip.isNotBlank()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            TextureView(ctx).also { tv -> monitor.start(tv, uri) }
+                        },
+                        onRelease = { monitor.stop() },
+                        modifier = Modifier.size(120.dp)
+                    )
+                }
+                Column(
+                    Modifier.fillMaxSize().background(Color.Black),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(now, fontSize = 72.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD7E1EC))
+                    Spacer(Modifier.height(8.dp))
+                    Surface(shape = RoundedCornerShape(20.dp), color = Accent) {
+                        Text("Monitorando — som e movimento ativos", Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Último evento: $lastEvent", color = Color(0xFF9AA7B4), fontSize = 14.sp)
+                    Text("Bateria ${batteryPct(context)}% · vigia local ativa", color = Color(0xFF5F6E7E), fontSize = 13.sp)
+                    if (System.currentTimeMillis() < silencedUntil) {
+                        Text("Alertas silenciados por alguns minutos", color = Color(0xFFE0A63C), fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { screen = Screen.LIVE }) { Text("Tocar para ver o bebê") }
+                    }
                 }
             }
         }
@@ -830,12 +1150,11 @@ private fun BabaApp() {
                     Spacer(Modifier.weight(1f))
                     Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), color = Color.White, fontWeight = FontWeight.Bold)
                 }
-                VideoBox(vlc, ip, user, pass, liveStream, demo, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
-                    maskCx = prefs.maskCx, maskCy = prefs.maskCy, maskW = prefs.maskW, maskH = prefs.maskH)
+                VideoBox(vlc, ip, user, pass, liveStream, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
+                    maskL = prefs.maskL, maskT = prefs.maskT, maskR = prefs.maskR, maskB = prefs.maskB)
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Tile("Ouvir agora", Modifier.weight(1f), primary = true) { screen = Screen.LIVE }
-                    Tile("Falar com o bebê", Modifier.weight(1f)) { status = "Falar: próxima etapa de teste" }
-                    Tile("Silenciar 5 min", Modifier.weight(1f)) { screen = Screen.REPOUSO }
+                    Tile("Ouvir agora", Modifier.weight(1f), primary = true) { listenOn = true; prefs.listenOn = true; screen = Screen.LIVE }
+                    Tile("Silenciar 5 min", Modifier.weight(1f)) { silencedUntil = System.currentTimeMillis() + 5 * 60_000L; screen = Screen.REPOUSO }
                     Text("Apaga sozinha em ${onTime}s", fontSize = 12.sp, color = Color(0xFF9AA7B4))
                 }
             }
@@ -844,15 +1163,51 @@ private fun BabaApp() {
 }
 
 @Composable
-private fun BoxWithMask(cx: Float, cy: Float, mw: Float, mh: Float, onDrag: (Float, Float) -> Unit) {
-    // Arrastar em qualquer ponto move o centro da máscara (v0.1; cantos ajustáveis numa próxima versão)
-    Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectDragGestures { _, drag ->
-                onDrag(drag.x / size.width, drag.y / size.height)
+private fun MascaraEditor(
+    l: Float, t: Float, r: Float, b: Float,
+    onCorner: (Int, Float, Float) -> Unit,
+    onMoveAll: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val handlePx = with(density) { 19.dp.toPx() }
+    Box(modifier.onSizeChanged { boxSize = it }) {
+        MaskOverlay(Modifier.fillMaxSize(), false, l, t, r, b)
+        // Arrastar no meio: move o quadro inteiro
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    if (boxSize.width > 0 && boxSize.height > 0) {
+                        onMoveAll(drag.x / boxSize.width, drag.y / boxSize.height)
+                    }
+                }
             }
+        )
+        // 4 pontas: cada uma se move sozinha
+        val corners = listOf(l to t, r to t, r to b, l to b)
+        corners.forEachIndexed { idx, (cx, cy) ->
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (cx * boxSize.width - handlePx).roundToInt(),
+                            (cy * boxSize.height - handlePx).roundToInt()
+                        )
+                    }
+                    .size(38.dp).clip(CircleShape)
+                    .background(Accent.copy(alpha = 0.9f))
+                    .border(2.dp, Color.White, CircleShape)
+                    .pointerInput(idx, boxSize) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            if (boxSize.width > 0 && boxSize.height > 0) {
+                                onCorner(idx, drag.x / boxSize.width, drag.y / boxSize.height)
+                            }
+                        }
+                    }
+            )
         }
-    ) {
-        MaskOverlay(Modifier.fillMaxSize(), false, cx, cy, mw, mh)
     }
 }

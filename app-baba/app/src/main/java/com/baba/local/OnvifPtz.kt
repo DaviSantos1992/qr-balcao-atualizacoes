@@ -50,7 +50,7 @@ class OnvifPtz(
     }
 
     private suspend fun soap(url: String, body: String): String = withContext(Dispatchers.IO) {
-        val envelope = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Header>${securityHeader()}</s:Header><s:Body>$body</s:Body></s:Envelope>"""
+        val envelope = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"><s:Header>${securityHeader()}</s:Header><s:Body>$body</s:Body></s:Envelope>"""
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/soap+xml; charset=utf-8")
@@ -88,6 +88,85 @@ class OnvifPtz(
             ensureSession()
             val body = """<tptz:Stop><tptz:ProfileToken>$profileToken</tptz:ProfileToken><tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom></tptz:Stop>"""
             soap(ptzUrl!!, body)
+        }
+    }
+
+    // ---------- Posições salvas (presets ONVIF) ----------
+
+    suspend fun getPresets(): Map<String, String> {
+        ensureSession()
+        val resp = soap(ptzUrl!!, "<tptz:GetPresets><tptz:ProfileToken>$profileToken</tptz:ProfileToken></tptz:GetPresets>")
+        val out = mutableMapOf<String, String>()
+        for (m in Regex("<[^>]*Preset[^>]*token=\"([^\"]+)\"").findAll(resp)) {
+            val token = m.groupValues[1]
+            val tail = resp.substring(m.range.last, minOf(resp.length, m.range.last + 600))
+            val name = Regex("<[^>]*Name>([^<]*)</[^>]*Name>").find(tail)?.groupValues?.get(1)?.trim().orEmpty()
+            if (name.isNotBlank()) out[name] = token
+        }
+        return out
+    }
+
+    suspend fun setPreset(name: String): String {
+        ensureSession()
+        val resp = soap(ptzUrl!!, "<tptz:SetPreset><tptz:ProfileToken>$profileToken</tptz:ProfileToken><tptz:PresetName>$name</tptz:PresetName></tptz:SetPreset>")
+        return Regex("<[^>]*PresetToken>([^<]+)</[^>]*PresetToken>").find(resp)?.groupValues?.get(1)?.trim()
+            ?: throw IllegalStateException("Câmera não devolveu a posição salva")
+    }
+
+    suspend fun gotoPreset(token: String) {
+        ensureSession()
+        soap(ptzUrl!!, "<tptz:GotoPreset><tptz:ProfileToken>$profileToken</tptz:ProfileToken><tptz:PresetToken>$token</tptz:PresetToken></tptz:GotoPreset>")
+    }
+
+    // ---------- Eventos da câmera (movimento/som detectados por ela, via ONVIF) ----------
+
+    private var eventsUrl: String? = null
+    private var subscriptionUrl: String? = null
+
+    private suspend fun ensureEvents() {
+        if (eventsUrl != null) return
+        val services = soap(
+            "http://$host:2020/onvif/device_service",
+            "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>"
+        )
+        val xaddrs = Regex("<[^>]*XAddr>([^<]+)</[^>]*XAddr>").findAll(services).map { it.groupValues[1].trim() }.toList()
+        eventsUrl = xaddrs.firstOrNull { it.contains("event", ignoreCase = true) }
+            ?: "http://$host:2020/onvif/events_service"
+    }
+
+    /**
+     * Busca eventos novos da câmera. Devolve "motion" e/ou "sound" quando a
+     * própria câmera detectou (ela tem detecção de movimento e de choro/som).
+     * Lista vazia = nada novo ou câmera sem eventos ONVIF (a vigia de
+     * movimento pelo quadro continua valendo nesse caso).
+     */
+    suspend fun pullEventKinds(): List<String> {
+        return try {
+            ensureEvents()
+            if (subscriptionUrl == null) {
+                val created = soap(
+                    eventsUrl!!,
+                    "<tev:CreatePullPointSubscription><wsnt:InitialTerminationTime>PT10M</wsnt:InitialTerminationTime></tev:CreatePullPointSubscription>"
+                )
+                subscriptionUrl = Regex("<[^>]*Address>([^<]+)</[^>]*Address>").find(created)?.groupValues?.get(1)?.trim()
+                    ?: throw IllegalStateException("sem assinatura de eventos")
+            }
+            val resp = soap(
+                subscriptionUrl!!,
+                "<tev:PullMessages><tev:Timeout>PT2S</tev:Timeout><tev:MessageLimit>20</tev:MessageLimit></tev:PullMessages>"
+            )
+            val kinds = mutableSetOf<String>()
+            for (chunk in resp.split("NotificationMessage")) {
+                val low = chunk.lowercase()
+                val active = Regex("value=\"(true|1|active|detected)\"").containsMatchIn(low) || low.contains(">true<")
+                if (!active) continue
+                if (low.contains("motion")) kinds += "motion"
+                if (low.contains("audio") || low.contains("sound") || low.contains("cry")) kinds += "sound"
+            }
+            kinds.toList()
+        } catch (e: Exception) {
+            subscriptionUrl = null
+            emptyList()
         }
     }
 

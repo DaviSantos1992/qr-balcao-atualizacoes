@@ -2,6 +2,17 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.0.0 (28/12/2026) — app original
+
+- **Sem nada de teste:** saíram o modo demonstração, os botões de simular e o botão Falar (que ainda não funcionava). Tudo o que aparece no app funciona; só ficou o teste de conexão com a câmera, que é padrão.
+- **Vigia real:** na Soneca/Repouso, movimento é medido nos quadros dentro do quadro do berço e som/choro vem dos eventos da própria câmera (ONVIF). Detectou: acende no Alerta, vibra, apita, anota o horário e guarda os últimos eventos.
+- **Reconexão automática:** caiu Wi-Fi/câmera, o app tenta reconectar sozinho; se o IP mudou (modo viagem), procura a câmera de novo na rede.
+- **Ouvir o quarto:** botão Ouvir/Mudo no menu do Ao Vivo.
+- **Posições da câmera:** Berço/Porta/Trocador salvos via presets ONVIF (tela Posições); com o Berço salvo, a câmera volta sozinha para ele 30 s após o joystick.
+- **Quadro do berço com cantos livres:** cada ponta se move sozinha, igual ao app da câmera (nada de tamanhos fixos); é dentro dele que a vigia mede movimento.
+- **Modo dedicado:** abre sozinho ao ligar/reiniciar o A22 (desligável nos Ajustes) e botão para fixar o app na tela.
+- Menu compacto só com ícones e pílula Ao vivo fixa com cor por conexão (verde/amarelo/vermelho).
+
 ## Versão 0.6-teste (27/12/2026)
 
 - **Joystick na tela inicial:** bolinha flutuante no canto inferior esquerdo do Ao Vivo (onde ficava o selo). Arrastar gira a câmera na direção/força do arrasto; soltar para e a bolinha volta ao centro. O “Mover” saiu do menu.
@@ -52,13 +63,14 @@ Ao abrir, o app consulta [`update.json`](update.json) neste repositório (raw do
 
 **Atenção:** quem tem a **v0.1** instalada precisa instalar a **v0.2 na mão uma última vez** (a v0.1 não tinha o verificador). Da v0.2 em diante, é tudo pelo fluxo acima.
 
-## Como instalar no Galaxy A22 (teste)
+## Como instalar no Galaxy A22
 
-1. Baixe o APK de teste (`baba-local-v0.1-teste.apk`, gerado em `app/build/outputs/apk/debug/app-debug.apk`) e passe para o A22 (cabo USB, Google Drive, WhatsApp para você mesmo etc.).
-2. No A22, toque no arquivo e permita **instalar apps de fonte desconhecida** quando o Android pedir (é o nosso próprio app, assinatura de teste).
-3. Abra **Babá Local**. Ele abre deitado, no Ao Vivo em modo demonstração.
-4. Teste sem câmera: botão de menu (canto inferior direito) → Ajustes → **Simular choro**. A tela de Alerta acende e apaga sozinha no tempo da Vigia.
-5. Quando a MC210 chegar e estiver configurada (Etapa 2 do plano): Menu → Ajustes → Trocar/reconectar câmera → **Procurar câmera** (ou digite o IP), usuário/senha da Conta da Câmera, **Testar**, **Salvar**. Desligue o modo demonstração nessa tela, se estiver ligado.
+Quem já tem a v0.2+ recebe esta versão pela **atualização obrigatória** ao abrir o app (botão Atualizar agora). Instalação manual, se precisar:
+
+1. Baixe o APK (`releases/baba-local.apk`) e passe para o A22 (cabo USB, Google Drive, WhatsApp para você mesmo etc.).
+2. No A22, toque no arquivo e permita **instalar apps de fonte desconhecida** quando o Android pedir (é o nosso próprio app).
+3. Abra **Babá Local**. Sem câmera configurada, ele mostra "Sem câmera" e leva para a configuração — nada de demonstração.
+4. Configurar a MC210: Menu → Ajustes → Trocar/reconectar câmera → **Procurar câmera** (ou digite o IP), usuário/senha da Conta da Câmera, **Testar conexão**, **Salvar**.
 
 ## Como compilar de novo
 
@@ -71,7 +83,6 @@ cd app-baba
 
 ## Próximas etapas (na ordem)
 
-1. Detecção real de som (volume do stream) e movimento na máscara, em serviço permanente, acendendo a tela (nosso VOX).
-2. Áudio de 2 vias (falar com o bebê) e posições PTZ gravadas (Berço/Quarto/Porta).
-3. Comando local da tomada Kian (chave local Tuya) no ciclo 30%–85%.
-4. Registro de eventos da noite (Fase 1.1 do plano).
+1. Áudio de 2 vias (falar com o bebê) — depende do caminho de retorno de áudio da MC210.
+2. Comando local da tomada Kian (chave local Tuya) no ciclo 30%–85%.
+3. Foto e gravação curta do ao vivo, e registro de eventos da noite (Fase 1.1 do plano).
