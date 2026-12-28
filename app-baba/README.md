@@ -2,6 +2,13 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.5-teste (27/12/2026)
+
+- **Menu só com ícones:** microfone (Falar), joystick (Mover), sol (Brilho), Zzz (Soneca), olho (Vigia), bateria, engrenagem (Ajustes) e X (Fechar), com mini legenda abaixo de cada ícone.
+- **Brilho funcional:** tocar no sol abre um controle deslizante que muda o brilho da tela do aparelho na hora.
+- **Seta de voltar** no canto superior esquerdo de todas as telas abertas (e no cabeçalho do menu).
+- **Topo sem faixa:** somem a barra escura atrás dos textos; nome da câmera à esquerda, relógio/bateria à direita e a pílula **● Ao vivo** flutuante no centro, como no app da câmera.
+
 ## Versão 0.4-teste (27/12/2026)
 
 - **Correção do fechamento ao trocar de tela:** o player VLC virou uma peça única do app — ao navegar para Vigia/Bateria/Ajustes ele só desconecta da superfície e para, sem ser destruído/recriado (era isso que fechava o app).

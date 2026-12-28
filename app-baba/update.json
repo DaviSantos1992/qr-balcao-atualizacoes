@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "0.4-teste",
-  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/baba-v04-correcoes-0704/app-baba/releases/baba-local.apk",
-  "notes": "Corrige o fechamento ao abrir Vigia/Bateria/Ajustes e adiciona o toque no vídeo para esconder/mostrar as bordas e o menu."
+  "versionCode": 5,
+  "versionName": "0.5-teste",
+  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
+  "notes": "Menu só com ícones, brilho deslizante, seta de voltar nas telas e Ao vivo flutuante no centro, sem a faixa do topo."
 }

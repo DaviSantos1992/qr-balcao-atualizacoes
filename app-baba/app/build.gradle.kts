@@ -12,8 +12,8 @@ android {
         applicationId = "com.baba.local"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4-teste"
+        versionCode = 5
+        versionName = "0.5-teste"
         ndk {
             // So o chip do A22 e dos celulares atuais: sem isso o APK passa de 190 MB
             abiFilters += "arm64-v8a"
@@ -47,6 +47,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.6")
     implementation("org.videolan.android:libvlc-all:3.6.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

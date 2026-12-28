@@ -39,7 +39,20 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ControlCamera
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -296,6 +309,30 @@ private fun Tile(label: String, modifier: Modifier = Modifier, primary: Boolean 
 }
 
 @Composable
+private fun IconTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(58.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+            Text(label, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun BackTitle(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun HoldPtzButton(label: String, x: Float, y: Float, ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Box(
@@ -335,6 +372,15 @@ private fun BabaApp() {
     var status by remember { mutableStateOf(if (demo) "Modo demonstração: testando as telas sem câmera" else "Pronto") }
     var menuOpen by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+    var brightness by remember { mutableFloatStateOf(0.7f) }
+    var brightOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(brightness) {
+        (context as? android.app.Activity)?.let { act ->
+            val attrs = act.window.attributes
+            attrs.screenBrightness = brightness
+            act.window.attributes = attrs
+        }
+    }
     var ptzOpen by remember { mutableStateOf(false) }
     var motive by remember { mutableStateOf("Som (choro)") }
     var lastEvent by remember { mutableStateOf("nenhum evento ainda") }
@@ -424,20 +470,24 @@ private fun BabaApp() {
                     }
                 )
                 if (chromeVisible) {
-                Row(
-                    Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (demo) Color(0xFFE0A63C) else GoodGreen))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (demo) "DEMONSTRAÇÃO · sem câmera" else "MC210 · Berço · ao vivo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · bateria ${batteryPct(context)}%", fontSize = 13.sp, color = Color(0xFF9AA7B4))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(if (demo) Color(0xFFE0A63C) else GoodGreen))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (demo) "DEMONSTRAÇÃO" else "MC210 · Berço", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center),
+                        shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.45f)
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(AlertRed))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ao vivo", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", Modifier.align(Alignment.CenterEnd), fontSize = 12.sp, color = Color(0xFFD7E1EC))
                 }
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-                    shape = RoundedCornerShape(20.dp), color = Accent
-                ) { Text("AO VIVO · ${if (liveStream == "stream1") "2K" else "leve"}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { menuOpen = !menuOpen },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(54.dp),
@@ -452,23 +502,32 @@ private fun BabaApp() {
                             .background(Color(0xF0141B23)).padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { menuOpen = false }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
                             Text("Opções", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
                             Text("toque no vídeo para fechar", fontSize = 11.sp, color = Color(0xFF9AA7B4))
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile("Falar (segurar)", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
-                            Tile("Mover", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
-                            Tile("Brilho", Modifier.weight(1f)) { status = "Brilho noturno: ajuste do Android por enquanto" }
-                            Tile("Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            IconTile(Icons.Filled.Mic, "Falar", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
+                            IconTile(Icons.Filled.ControlCamera, "Mover", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
+                            IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen }
+                            IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile("Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
-                            Tile("Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
-                            Tile("Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
-                            Tile("Fechar", Modifier.weight(1f)) { menuOpen = false }
+                            IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
+                            IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
+                            IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
+                            IconTile(Icons.Filled.Close, "Fechar", Modifier.weight(1f)) { menuOpen = false }
+                        }
+                        if (brightOpen) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Filled.Brightness6, contentDescription = "Brilho", modifier = Modifier.size(20.dp))
+                                Slider(brightness, { brightness = it }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
+                                Text("${(brightness * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         if (ptzOpen) {
                             Spacer(Modifier.height(10.dp))
@@ -498,7 +557,7 @@ private fun BabaApp() {
         Screen.CAMERA -> {
             var testResult by remember { mutableStateOf("") }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("2 · Configurar Câmera — Mercusys MC210", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("2 · Configurar Câmera — Mercusys MC210") { screen = Screen.LIVE }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = true, onClick = {}, label = { Text("1 · Procurar") })
@@ -561,7 +620,7 @@ private fun BabaApp() {
             var motionSens by remember { mutableFloatStateOf(prefs.motionSens.toFloat()) }
             var onTime by remember { mutableIntStateOf(prefs.onTimeSec) }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("3 · Vigia — quando a tela acende e apaga", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("3 · Vigia — quando a tela acende e apaga") { screen = Screen.LIVE }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
@@ -604,7 +663,7 @@ private fun BabaApp() {
             var mw by remember { mutableFloatStateOf(prefs.maskW) }
             var mh by remember { mutableFloatStateOf(prefs.maskH) }
             Column(Modifier.fillMaxSize().padding(14.dp)) {
-                Text("4 · Máscara do Berço — arraste o retângulo", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                BackTitle("4 · Máscara do Berço — arraste o retângulo") { screen = Screen.VIGIA }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VideoBox(vlc, ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
@@ -628,7 +687,7 @@ private fun BabaApp() {
             var high by remember { mutableIntStateOf(prefs.highLim) }
             LaunchedEffect(Unit) { while (true) { pct = batteryPct(context); delay(5000) } }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("5 · Bateria e Tomada — A22 + Tomada Kian", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("5 · Bateria e Tomada — A22 + Tomada Kian") { screen = Screen.LIVE }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) { Text(if (pct >= 0) "$pct%" else "--", fontSize = 44.sp, fontWeight = FontWeight.Bold); Text("Bateria do A22 agora (real)", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
@@ -654,7 +713,7 @@ private fun BabaApp() {
 
         Screen.AJUSTES -> {
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("6 · Ajustes e Diagnóstico", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("6 · Ajustes e Diagnóstico") { screen = Screen.LIVE }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
