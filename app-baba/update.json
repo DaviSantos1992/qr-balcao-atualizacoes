@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.4.1",
+  "versionCode": 13,
+  "versionName": "1.5.0",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Correção: o quadro azul do editor de posições não arrastava (camadas de toque disputando). Agora é um gesto só: ponta, quadro inteiro ou pinça."
+  "notes": "Recorte sem deformar (área em pé deita na tela), quedas da câmera listadas no relatório/PDF com provável queda de energia, medidor de movimento ao vivo na Vigia, aviso de câmera fora do ar e assistente Vou viajar."
 }

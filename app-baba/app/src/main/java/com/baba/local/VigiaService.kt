@@ -52,14 +52,33 @@ class VigiaService : Service() {
     private var ptz: OnvifPtz? = null
     private var ptzKey: String = ""
     private val lastAlertAt = mutableMapOf<String, Long>()
+    private var downWarned = false
     private var downOpen = false
     private var downSince = 0L
+
+    // Se o celular perde a carga enquanto a camera esta fora do ar, e provavel queda de energia geral
+    private val powerReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: android.content.Intent) {
+            if (intent.action == android.content.Intent.ACTION_POWER_DISCONNECTED && downOpen) {
+                appendHistory(this@VigiaService, "energia")
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        runCatching {
+            registerReceiver(
+                powerReceiver,
+                android.content.IntentFilter().apply {
+                    addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+                    addAction(android.content.Intent.ACTION_POWER_CONNECTED)
+                }
+            )
+        }
         startForeground(NOTIF_MONITOR, buildMonitorNotification())
     }
 
@@ -71,6 +90,7 @@ class VigiaService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(powerReceiver) }
         loopJob?.cancel()
         scope.cancel()
         super.onDestroy()
@@ -100,12 +120,18 @@ class VigiaService : Service() {
                     appendHistory(this@VigiaService, "offline")
                     downOpen = true
                 }
+                // Mais de 5 min sem câmera durante a vigia: avisa na hora
+                if (downOpen && !downWarned && now - downSince > 5 * 60_000L) {
+                    downWarned = true
+                    fireCameraDown()
+                }
             } else {
                 if (downOpen) {
                     appendHistory(this@VigiaService, "online")
                     downOpen = false
                 }
                 downSince = 0L
+                downWarned = false
                 val silenced = prefs.getLong("silencedUntil", 0L)
                 if (now >= silenced) {
                     if ("sound" in kinds && prefs.getBoolean("soundOn", true)) {
@@ -138,6 +164,29 @@ class VigiaService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Babá Local — $label")
             .setContentText("Detectado agora. Toque para ver o bebê.")
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(pending)
+            .setFullScreenIntent(pending, true)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java)?.notify(NOTIF_ALERT, notification)
+    }
+
+    private fun fireCameraDown() {
+        AlertBus.pendingKind = "Câmera fora do ar"
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_ALERT_KIND, "Câmera fora do ar")
+        }
+        val pending = PendingIntent.getActivity(
+            this, 9, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(this, CHANNEL_ALERT)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("Babá Local — câmera fora do ar")
+            .setContentText("A câmera não responde há mais de 5 minutos durante a vigia.")
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pending)
