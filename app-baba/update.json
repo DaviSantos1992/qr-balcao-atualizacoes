@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "1.4.0",
+  "versionCode": 12,
+  "versionName": "1.4.1",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Bateria foi para dentro dos Ajustes. No lugar entrou o menu do bebê (carinha + nome dele), com a área dele criada. Quadro do berço agora só em Posições, com área própria por posição, adicionar (+) e renomear áreas."
+  "notes": "Correção: o quadro azul do editor de posições não arrastava (camadas de toque disputando). Agora é um gesto só: ponta, quadro inteiro ou pinça."
 }
