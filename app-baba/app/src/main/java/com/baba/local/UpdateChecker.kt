@@ -20,9 +20,8 @@ data class UpdateInfo(
 )
 
 object UpdateChecker {
-    // Ao fundir o PR na main, trocar o nome da branch por "main" aqui e republicar.
     const val MANIFEST_URL =
-        "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/plano-baba-eletronica-0704/app-baba/update.json"
+        "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/update.json"
 
     suspend fun fetchLatest(): UpdateInfo? = withContext(Dispatchers.IO) {
         try {

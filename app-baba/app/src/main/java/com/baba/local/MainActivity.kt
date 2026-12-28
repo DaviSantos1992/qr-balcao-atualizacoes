@@ -215,8 +215,46 @@ private fun MaskOverlay(modifier: Modifier = Modifier, alert: Boolean = false,
     }
 }
 
+/**
+ * Player VLC único do app inteiro. Ele nunca é destruído ao trocar de tela:
+ * só desconecta da superfície e para. Destruir/recriar o player nativo a
+ * cada navegação derrubava o app (fechava ao abrir Vigia/Bateria/Ajustes).
+ */
+private class VlcHolder(context: Context) {
+    private val libVlc = LibVLC(
+        context,
+        arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0")
+    )
+    val player: MediaPlayer = MediaPlayer(libVlc)
+
+    fun play(uri: String, onStatus: (String) -> Unit) {
+        player.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
+                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
+                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
+            }
+        }
+        val media = Media(libVlc, android.net.Uri.parse(uri))
+        media.addOption(":rtsp-tcp")
+        media.addOption(":network-caching=250")
+        player.media = media
+        media.release()
+        player.play()
+    }
+
+    fun attach(layout: VLCVideoLayout) {
+        runCatching { player.attachViews(layout, null, false, false) }
+    }
+
+    fun detachAndStop() {
+        runCatching { player.detachViews() }
+        runCatching { player.stop() }
+    }
+}
+
 @Composable
-private fun VideoBox(ip: String, user: String, pass: String, stream: String, demo: Boolean,
+private fun VideoBox(vlc: VlcHolder, ip: String, user: String, pass: String, stream: String, demo: Boolean,
                      modifier: Modifier = Modifier, showMask: Boolean = false, alert: Boolean = false,
                      maskCx: Float = 0.55f, maskCy: Float = 0.62f, maskW: Float = 0.38f, maskH: Float = 0.36f,
                      onStatus: (String) -> Unit = {}) {
@@ -224,48 +262,20 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
         DemoNursery(modifier, showMask, alert, maskCx, maskCy, maskW, maskH)
         return
     }
-    val context = LocalContext.current
-    // Motor VLC (o mesmo do app VLC, que funcionou nesta camera):
-    // RTSP por TCP e pouca espera de rede para manter o atraso baixo.
-    val libVlc = remember {
-        LibVLC(context, arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0"))
-    }
-    val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
-    DisposableEffect(ip, user, pass, stream) {
+    LaunchedEffect(ip, user, pass, stream) {
         onStatus("Conectando em rtsp://$ip:554/$stream …")
-        val listener = MediaPlayer.EventListener { event ->
-            when (event.type) {
-                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
-                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
-                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
-            }
-        }
-        mediaPlayer.setEventListener(listener)
         val uri = "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$stream"
-        val media = Media(libVlc, android.net.Uri.parse(uri))
-        media.addOption(":rtsp-tcp")
-        media.addOption(":network-caching=250")
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
-        onDispose {
-            mediaPlayer.setEventListener(null)
-            mediaPlayer.stop()
-        }
+        vlc.play(uri, onStatus)
     }
     DisposableEffect(Unit) {
-        onDispose {
-            mediaPlayer.release()
-            libVlc.release()
-        }
+        onDispose { vlc.detachAndStop() }
     }
     Box(modifier = modifier) {
         AndroidView(
             factory = { ctx ->
-                VLCVideoLayout(ctx).also { layout ->
-                    mediaPlayer.attachViews(layout, null, false, false)
-                }
+                VLCVideoLayout(ctx).also { layout -> vlc.attach(layout) }
             },
+            onRelease = { vlc.detachAndStop() },
             modifier = Modifier.fillMaxSize()
         )
         if (showMask) {
@@ -324,10 +334,12 @@ private fun BabaApp() {
     var liveStream by remember { mutableStateOf(prefs.liveStream) }
     var status by remember { mutableStateOf(if (demo) "Modo demonstração: testando as telas sem câmera" else "Pronto") }
     var menuOpen by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
     var ptzOpen by remember { mutableStateOf(false) }
     var motive by remember { mutableStateOf("Som (choro)") }
     var lastEvent by remember { mutableStateOf("nenhum evento ainda") }
     val scope = rememberCoroutineScope()
+    val vlc = remember { VlcHolder(context.applicationContext) }
 
     val ptz = remember(ip, user, pass, demo) {
         if (!demo && ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
@@ -402,7 +414,16 @@ private fun BabaApp() {
     when (screen) {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
-                VideoBox(ip, user, pass, liveStream, demo, Modifier.fillMaxSize(), onStatus = { status = it })
+                VideoBox(vlc, ip, user, pass, liveStream, demo, Modifier.fillMaxSize(), onStatus = { status = it })
+                // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            if (menuOpen) menuOpen = false else chromeVisible = !chromeVisible
+                        })
+                    }
+                )
+                if (chromeVisible) {
                 Row(
                     Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -423,6 +444,7 @@ private fun BabaApp() {
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
                 ) { Text("☰", fontSize = 26.sp) }
+                }
 
                 if (menuOpen) {
                     Column(
@@ -585,7 +607,7 @@ private fun BabaApp() {
                 Text("4 · Máscara do Berço — arraste o retângulo", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VideoBox(ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
+                    VideoBox(vlc, ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
                     BoxWithMask(cx, cy, mw, mh) { dx, dy -> cx = (cx + dx).coerceIn(0.15f, 0.9f); cy = (cy + dy).coerceIn(0.2f, 0.85f) }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -702,7 +724,7 @@ private fun BabaApp() {
                     Spacer(Modifier.weight(1f))
                     Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), color = Color.White, fontWeight = FontWeight.Bold)
                 }
-                VideoBox(ip, user, pass, liveStream, demo, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
+                VideoBox(vlc, ip, user, pass, liveStream, demo, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
                     maskCx = prefs.maskCx, maskCy = prefs.maskCy, maskW = prefs.maskW, maskH = prefs.maskH)
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tile("Ouvir agora", Modifier.weight(1f), primary = true) { screen = Screen.LIVE }

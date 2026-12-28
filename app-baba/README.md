@@ -2,6 +2,12 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.4-teste (27/12/2026)
+
+- **Correção do fechamento ao trocar de tela:** o player VLC virou uma peça única do app — ao navegar para Vigia/Bateria/Ajustes ele só desconecta da superfície e para, sem ser destruído/recriado (era isso que fechava o app).
+- **Toque no vídeo (Ao Vivo):** um toque esconde a barra superior, o selo "AO VIVO" e o botão de menu; outro toque traz de volta. Com o menu aberto, o toque fecha o menu.
+- Canal de atualização migrado para a branch `main` (a v0.3 ainda lê a branch antiga, que recebeu o `update.json` da v0.4 apontando para esta versão).
+
 ## Versão 0.3-teste (27/12/2026)
 
 - **Player trocado para o motor VLC (LibVLC):** o player anterior (ExoPlayer) ficava com tela preta nesta câmera mesmo por TCP; o VLC foi o que funcionou no teste manual. RTSP por TCP, `network-caching=250` para atraso baixo.

@@ -1,6 +1,6 @@
 {
-  "versionCode": 3,
-  "versionName": "0.3-teste",
-  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/plano-baba-eletronica-0704/app-baba/releases/baba-local.apk",
-  "notes": "Vídeo com motor VLC (igual ao app VLC que funcionou), tela cheia sem a barra do Android e botões menores e legíveis."
+  "versionCode": 4,
+  "versionName": "0.4-teste",
+  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/baba-v04-correcoes-0704/app-baba/releases/baba-local.apk",
+  "notes": "Corrige o fechamento ao abrir Vigia/Bateria/Ajustes e adiciona o toque no vídeo para esconder/mostrar as bordas e o menu."
 }
