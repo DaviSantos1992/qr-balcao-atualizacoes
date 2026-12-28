@@ -2,6 +2,14 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.4.0 (28/12/2026)
+
+- **Bateria mudou de lugar:** a seção Bateria e Tomada (nível real com raio de carregando, limites 30/85 e aviso das 06h) foi inteira para dentro de **Ajustes**, abaixo das informações existentes. O botão Bateria saiu do menu.
+- **Menu do bebê:** no lugar da Bateria entrou um botão com carinha de neném cujo rótulo é **o nome do bebê** (sem nome preenchido, fica só a carinha). A tela do bebê (`Screen.BEBE`) nasceu como área própria, a ser completada com as informações do bebê na próxima etapa.
+- **Quadro só em Posições:** removidos o botão “Ajustar quadro do berço” da Vigia e a antiga tela separada do quadro. O ajuste vive no editor de Posições, com atalho “Ajustar quadro do berço (zona da vigia)” e rótulo explicando o quadro azul.
+- **Área por posição:** cada posição guarda seu próprio quadro; no editor, **Ver só a área** recorta a exibição para dentro do quadro, e tocar **Ir** faz o Ao Vivo mostrar a área daquela posição (selo para voltar a ver tudo). A área do Berço segue sendo a zona da vigia.
+- **Adicionar e renomear áreas:** botão **+** cria novas áreas (abrindo direto no editor) e o **lápis** renomeia qualquer uma; nomes/posições/áreas persistem (`posNames`/`posTokenN`/`pmN*`), com migração das 4 originais e dos presets já salvos.
+
 ## Versão 1.3.0 (28/12/2026)
 
 - **Vigia em segundo plano/bloqueado:** novo `VigiaService` (serviço em primeiro plano, notificação fixa “vigiando”). Ligável na Soneca ou nos Ajustes. Detecta pelos eventos da própria câmera (ONVIF), grava no histórico/cobertura, respeita o silenciar (persistido) e dispara notificação de tela cheia que abre o Alerta por cima do bloqueio (`setShowWhenLocked`/`setTurnScreenOn` já estavam na Activity). Volta sozinho após reiniciar se estava ligado. Neste modo quem detecta é a câmera — o quadro do berço medido pelo app vale na Soneca com o app aberto.
