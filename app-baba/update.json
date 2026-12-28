@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "0.6-teste",
+  "versionCode": 7,
+  "versionName": "1.0.0",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Joystick para mover a câmera direto na tela inicial, modo Tela (preencher/ajustar) e o menu só com ícones."
+  "notes": "Versão original: vigia real (movimento no quadro do berço e som/choro), reconexão automática, ouvir o quarto, posições salvas da câmera, quadro do berço com cantos livres e modo dedicado. Nada de modo de teste."
 }
