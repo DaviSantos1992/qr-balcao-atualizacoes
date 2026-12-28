@@ -2,6 +2,13 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.2.0 (28/12/2026)
+
+- **Relatório “Como foi a noite”:** histórico real da vigia gravado no aparelho (30 dias, com data/hora). Despertares agrupados (eventos em até 10 min contam como um só, com duração), maior tempo seguido dormindo, cobertura honesta (períodos sem resposta da câmera entram como falta de monitoramento), linha do tempo 19h–07h e gráfico dos últimos 7 dias. Botão **Compartilhar relatório (PDF)** gera o PDF e abre o compartilhar do Android (a pessoa escolhe o destino).
+- **Nome do bebê:** campo nos Ajustes; aparece no canto superior esquerdo do Ao Vivo, no relatório e no PDF.
+- **Posições refeita:** lista limpa (Ir/Editar). **Editar** abre a câmera em tela cheia com joystick e zoom +/− da câmera; **Salvar nesta posição** grava direção + zoom (preset ONVIF).
+- **Zoom por pinça no Ao Vivo:** dois dedos ampliam a exibição (1×–4×, arrastar para navegar; dois toques resetam). É zoom digital da tela — não move a câmera nem altera posições salvas.
+
 ## Versão 1.1.0 (28/12/2026)
 
 - **Menu em uma linha só:** os 8 botões lado a lado, sem o botão Fechar (tocar fora fecha) e sem cortar os nomes.

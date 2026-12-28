@@ -18,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +96,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -106,7 +108,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class Screen { LIVE, CAMERA, VIGIA, MASCARA, BATERIA, AJUSTES, REPOUSO, ALERTA, POSICOES }
+private enum class Screen { LIVE, CAMERA, VIGIA, MASCARA, BATERIA, AJUSTES, REPOUSO, ALERTA, POSICOES, POSICAO_EDIT, RELATORIO }
 private enum class ConnState { CONNECTING, OK, LOST, NO_CAMERA }
 
 private class Prefs(context: Context) {
@@ -187,6 +189,127 @@ private class Prefs(context: Context) {
     var eventLog: String
         get() = p.getString("eventLog", "") ?: ""
         set(v) = p.edit().putString("eventLog", v).apply()
+    var babyName: String
+        get() = p.getString("babyName", "") ?: ""
+        set(v) = p.edit().putString("babyName", v).apply()
+    /** Historico real da vigia: uma linha "epochMillis|tipo" por evento (motion, sound, offline, online). */
+    var historyRaw: String
+        get() = p.getString("historyRaw", "") ?: ""
+        set(v) = p.edit().putString("historyRaw", v).apply()
+}
+
+private data class HistEvent(val ts: Long, val kind: String)
+
+private data class Awakening(val start: Long, val end: Long, val kinds: Set<String>, val count: Int)
+
+private fun parseHistory(raw: String): List<HistEvent> =
+    raw.split("\n").mapNotNull { line ->
+        val parts = line.split("|")
+        val ts = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+        val kind = parts.getOrNull(1) ?: return@mapNotNull null
+        HistEvent(ts, kind)
+    }.sortedBy { it.ts }
+
+private fun groupAwakenings(events: List<HistEvent>, gapMin: Long = 10): List<Awakening> {
+    val evs = events.filter { it.kind == "motion" || it.kind == "sound" }
+    if (evs.isEmpty()) return emptyList()
+    val out = mutableListOf<Awakening>()
+    var start = evs.first().ts
+    var end = evs.first().ts
+    var kinds = mutableSetOf(evs.first().kind)
+    var count = 1
+    for (e in evs.drop(1)) {
+        if (e.ts - end <= gapMin * 60_000L) {
+            end = e.ts
+            kinds += e.kind
+            count++
+        } else {
+            out += Awakening(start, end, kinds, count)
+            start = e.ts; end = e.ts; kinds = mutableSetOf(e.kind); count = 1
+        }
+    }
+    out += Awakening(start, end, kinds, count)
+    return out
+}
+
+/** Inicio da noite (19h) a que um instante pertence. */
+private fun nightStartFor(ts: Long): Long {
+    val cal = java.util.Calendar.getInstance()
+    cal.timeInMillis = ts
+    if (cal.get(java.util.Calendar.HOUR_OF_DAY) < 19) cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    cal.set(java.util.Calendar.HOUR_OF_DAY, 19)
+    cal.set(java.util.Calendar.MINUTE, 0)
+    cal.set(java.util.Calendar.SECOND, 0)
+    cal.set(java.util.Calendar.MILLISECOND, 0)
+    return cal.timeInMillis
+}
+
+private fun fmtClock(ts: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
+
+private fun fmtDur(totalMin: Long): String {
+    if (totalMin < 60) return "${totalMin} min"
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (m == 0L) "${h}h" else "${h}h${"%02d".format(m)}"
+}
+
+private fun kindLabel(kind: String): String = when (kind) {
+    "sound" -> "choro/som"
+    "motion" -> "movimento"
+    else -> kind
+}
+
+/** Gera o PDF do relatório da noite e abre o compartilhar do Android (a pessoa escolhe para onde mandar). */
+private fun shareNightPdf(context: Context, babyName: String, nightLabel: String, lines: List<String>) {
+    runCatching {
+        val doc = android.graphics.pdf.PdfDocument()
+        val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val canvas = page.canvas
+        val title = android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(27, 58, 88)
+            textSize = 22f
+            isFakeBoldText = true
+        }
+        val head = android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(59, 130, 196)
+            textSize = 15f
+            isFakeBoldText = true
+        }
+        val body = android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(40, 48, 58)
+            textSize = 12.5f
+        }
+        val foot = android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(120, 130, 140)
+            textSize = 9.5f
+        }
+        var y = 56f
+        canvas.drawText("Babá Local — Como foi a noite", 40f, y, title); y += 26f
+        canvas.drawText(if (babyName.isNotBlank()) "Bebê: $babyName" else "Bebê", 40f, y, head); y += 20f
+        canvas.drawText(nightLabel, 40f, y, head); y += 28f
+        for (line in lines) {
+            if (line.isBlank()) { y += 10f; continue }
+            val paint = if (line.startsWith("—")) head else body
+            canvas.drawText(line.removePrefix("— "), 40f, y, paint)
+            y += 18f
+            if (y > 770f) break
+        }
+        canvas.drawText("Dados reais registrados pela vigia neste aparelho, sem nuvem. Babá Local.", 40f, 812f, foot)
+        doc.finishPage(page)
+        val dir = java.io.File(context.cacheDir, "relatorios").apply { mkdirs() }
+        val file = java.io.File(dir, "relatorio-noite.pdf")
+        java.io.FileOutputStream(file).use { doc.writeTo(it) }
+        doc.close()
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Babá Local — como foi a noite")
+            putExtra(Intent.EXTRA_TEXT, "Segue o relatório da noite em PDF.")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(send, "Enviar relatório para…"))
+    }
 }
 
 private val Accent = Color(0xFF3B82C4)
@@ -591,10 +714,28 @@ private fun BabaApp() {
         }
     }
     var ptzOpen by remember { mutableStateOf(false) }
+    var editingPos by remember { mutableIntStateOf(0) }
+    var dispZoom by remember { mutableFloatStateOf(1f) }
+    var dispPanX by remember { mutableFloatStateOf(0f) }
+    var dispPanY by remember { mutableFloatStateOf(0f) }
     var motive by remember { mutableStateOf("Som (choro)") }
     var lastEvent by remember { mutableStateOf("nenhum evento ainda") }
     var eventLog by remember { mutableStateOf(prefs.eventLog) }
+    var historyRaw by remember { mutableStateOf(prefs.historyRaw) }
+
+    fun recordHistory(kind: String) {
+        val now = System.currentTimeMillis()
+        val lines = (historyRaw.split("\n").filter { it.isNotBlank() } + "$now|$kind")
+            .filter { line ->
+                val ts = line.substringBefore("|").toLongOrNull() ?: 0L
+                now - ts < 30L * 24 * 3600_000L
+            }
+            .takeLast(3000)
+        historyRaw = lines.joinToString("\n")
+        prefs.historyRaw = historyRaw
+    }
     var silencedUntil by remember { mutableLongStateOf(0L) }
+    var babyName by remember { mutableStateOf(prefs.babyName) }
     var listenOn by remember { mutableStateOf(prefs.listenOn) }
     var volume by remember { mutableIntStateOf(prefs.volumePref) }
     var volOpen by remember { mutableStateOf(false) }
@@ -612,6 +753,7 @@ private fun BabaApp() {
     fun triggerAlert(kindLabel: String) {
         if (System.currentTimeMillis() < silencedUntil) return
         motive = kindLabel
+        recordHistory(if (kindLabel.startsWith("Som")) "sound" else "motion")
         val nowTxt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         lastEvent = "$nowTxt · $kindLabel"
         val lines = (listOf(lastEvent) + eventLog.split("\n").filter { it.isNotBlank() }).take(6)
@@ -730,17 +872,55 @@ private fun BabaApp() {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
                 VideoBox(vlc, ip, user, pass, liveStream,
-                    if (fillMode) Modifier.fillMaxSize().graphicsLayer { scaleX = 1.28f; scaleY = 1.28f }
-                    else Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val base = if (fillMode) 1.28f else 1f
+                        scaleX = base * dispZoom
+                        scaleY = base * dispZoom
+                        translationX = dispPanX
+                        translationY = dispPanY
+                    },
                     onConn = { connState = it })
-                // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas
+                // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas.
+                // Pinca (2 dedos) = zoom digital da exibicao; arrastar move a imagem ampliada; 2 toques volta.
                 Box(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        detectTapGestures(onTap = {
-                            if (menuOpen) menuOpen = false else chromeVisible = !chromeVisible
-                        })
-                    }
+                    Modifier.fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (menuOpen) menuOpen = false else chromeVisible = !chromeVisible
+                                },
+                                onDoubleTap = {
+                                    dispZoom = 1f; dispPanX = 0f; dispPanY = 0f
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoomChange, _ ->
+                                val nz = (dispZoom * zoomChange).coerceIn(1f, 4f)
+                                dispZoom = nz
+                                if (nz <= 1.01f) {
+                                    dispPanX = 0f; dispPanY = 0f
+                                } else {
+                                    val maxX = size.width * (nz - 1f) / 2f
+                                    val maxY = size.height * (nz - 1f) / 2f
+                                    dispPanX = (dispPanX + pan.x).coerceIn(-maxX, maxX)
+                                    dispPanY = (dispPanY + pan.y).coerceIn(-maxY, maxY)
+                                }
+                            }
+                        }
                 )
+                if (dispZoom > 1.05f) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 46.dp),
+                        shape = RoundedCornerShape(14.dp), color = Color.Black.copy(alpha = 0.5f)
+                    ) {
+                        Text(
+                            "Ampliado ${"%.1f".format(dispZoom)}× — arraste para ver o resto; dois toques volta",
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontSize = 11.sp, color = Color.White
+                        )
+                    }
+                }
                 // Pilula Ao vivo: fixa na tela, cor mostra o estado da conexao
                 Surface(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
@@ -774,7 +954,7 @@ private fun BabaApp() {
                     Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(if (ip.isBlank()) AlertRed else GoodGreen))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (ip.isBlank()) "Sem câmera" else "MC210 · Berço", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (ip.isBlank()) "Sem câmera" else babyName.ifBlank { "MC210 · Berço" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", Modifier.align(Alignment.CenterEnd), fontSize = 12.sp, color = Color(0xFFD7E1EC))
                 }
@@ -923,6 +1103,8 @@ private fun BabaApp() {
                         Text("Sensibilidade: ${motionSens.roundToInt()}", fontSize = 13.sp, color = Color(0xFF9AA7B4))
                         Slider(motionSens, { motionSens = it; prefs.motionSens = it.roundToInt() }, valueRange = 0f..100f)
                         OutlinedButton(onClick = { screen = Screen.MASCARA }) { Text("Ajustar quadro do berço") }
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { screen = Screen.RELATORIO }) { Text("Como foi a noite (relatório)") }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1045,52 +1227,21 @@ private fun BabaApp() {
         Screen.POSICOES -> {
             var tokens by remember { mutableStateOf(listOf(prefs.ptzToken1, prefs.ptzToken2, prefs.ptzToken3, prefs.ptzToken4)) }
             val names = listOf("Berço", "Porta", "Trocador", "Visão completa")
-            val previewUri = remember(ip, user, pass, liveStream) {
-                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$liveStream"
-            }
-            DisposableEffect(Unit) { onDispose { monitor.stop() } }
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Column(Modifier.fillMaxSize().padding(18.dp)) {
                 BackTitle("Posições da câmera") { screen = Screen.LIVE }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    "1) Mova a câmera com o joystick (e o zoom +/−) olhando a imagem. 2) Na posição desejada, toque em Salvar aqui — guarda direção e zoom juntos. 3) Depois é só tocar em Ir que a câmera vai direto para lá.",
-                    fontSize = 11.sp, color = Color(0xFF9AA7B4)
+                    "Toque em Ir e a câmera vai direto para a posição. Para mudar uma posição, toque em Editar: a câmera abre em tela cheia para você posicionar e salvar.",
+                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
                 )
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    if (ip.isNotBlank()) {
-                        AndroidView(
-                            factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, previewUri) } },
-                            onRelease = { monitor.stop() },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
-                            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
-                        }
-                    }
-                    MaskOverlay(Modifier.fillMaxSize(), false, prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
-                    DragJoystick(
-                        ptz, { status = it },
-                        Modifier.align(Alignment.BottomStart).padding(10.dp),
-                        onMove = { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = false }
-                    )
-                    Row(
-                        Modifier.align(Alignment.BottomEnd).padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ZoomHoldButton("−", -0.4f, ptz, { status = it })
-                        ZoomHoldButton("+", 0.4f, ptz, { status = it })
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
                 names.forEachIndexed { idx, name ->
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                         Text(if (tokens[idx].isBlank()) "não salva" else "salva", fontSize = 12.sp, color = Color(0xFF9AA7B4))
                         Button(
                             onClick = {
@@ -1100,7 +1251,7 @@ private fun BabaApp() {
                                         runCatching { ptz.getPresets()[name] }.getOrNull().orEmpty()
                                     }
                                     if (token.isBlank()) {
-                                        status = "Posição $name ainda não foi salva — posicione a câmera e toque em Salvar aqui"
+                                        status = "Posição $name ainda não foi salva — toque em Editar para criar"
                                     } else {
                                         runCatching { ptz.gotoPreset(token) }
                                             .onSuccess { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = name == "Berço"; status = "Câmera indo para $name" }
@@ -1108,33 +1259,97 @@ private fun BabaApp() {
                                     }
                                 }
                             },
-                            modifier = Modifier.height(40.dp)
+                            modifier = Modifier.height(44.dp)
                         ) { Text("Ir") }
                         OutlinedButton(
-                            onClick = {
-                                if (ptz == null) { status = "Configure a câmera primeiro"; return@OutlinedButton }
-                                status = "Salvando a vista atual como $name…"
-                                scope.launch {
-                                    runCatching { ptz.setPreset(name) }
-                                        .onSuccess { token ->
-                                            val nt = tokens.toMutableList(); nt[idx] = token; tokens = nt
-                                            when (idx) {
-                                                0 -> prefs.ptzToken1 = token
-                                                1 -> prefs.ptzToken2 = token
-                                                2 -> prefs.ptzToken3 = token
-                                                else -> prefs.ptzToken4 = token
-                                            }
-                                            status = "Posição $name salva nesta vista (com o zoom atual)"
-                                        }
-                                        .onFailure { status = "Salvar $name falhou: ${it.message}" }
-                                }
-                            },
-                            modifier = Modifier.height(40.dp)
-                        ) { Text("Salvar aqui") }
+                            onClick = { editingPos = idx; screen = Screen.POSICAO_EDIT },
+                            modifier = Modifier.height(44.dp)
+                        ) { Text("Editar") }
                     }
                 }
-                Text(status, Modifier.padding(top = 4.dp), fontSize = 12.sp, color = Color(0xFFE0A63C))
-                Text("Visão completa: salve a vista mais aberta do quarto (zoom todo afastado) para usar sem ficar em uma área só.", fontSize = 11.sp, color = Color(0xFF9AA7B4))
+                Spacer(Modifier.height(10.dp))
+                Text(status, fontSize = 13.sp, color = Color(0xFFE0A63C))
+                Text(
+                    "Visão completa: salve a vista mais aberta do quarto (zoom todo afastado) para usar sem ficar em uma área só. Com o Berço salvo, a câmera volta sozinha para ele 30 s depois de mexer no joystick.",
+                    Modifier.padding(top = 6.dp), fontSize = 11.sp, color = Color(0xFF9AA7B4)
+                )
+            }
+        }
+
+        Screen.POSICAO_EDIT -> {
+            val names = listOf("Berço", "Porta", "Trocador", "Visão completa")
+            val name = names.getOrElse(editingPos) { "Berço" }
+            val editUri = remember(ip, user, pass, liveStream) {
+                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$liveStream"
+            }
+            var editStatus by remember { mutableStateOf("Mova a câmera e toque em Salvar nesta posição") }
+            DisposableEffect(Unit) { onDispose { monitor.stop() } }
+            Box(Modifier.fillMaxSize()) {
+                if (ip.isNotBlank()) {
+                    AndroidView(
+                        factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, editUri) } },
+                        onRelease = { monitor.stop() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
+                        Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
+                    }
+                }
+                MaskOverlay(Modifier.fillMaxSize(), false, prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
+                Row(
+                    Modifier.align(Alignment.TopStart).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { screen = Screen.POSICOES }) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+                    }
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.Black.copy(alpha = 0.5f)) {
+                        Text("Editando: $name", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                DragJoystick(
+                    ptz, { editStatus = it },
+                    Modifier.align(Alignment.BottomStart).padding(16.dp),
+                    onMove = { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = false }
+                )
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ZoomHoldButton("−", -0.4f, ptz, { editStatus = it })
+                    ZoomHoldButton("+", 0.4f, ptz, { editStatus = it })
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.5f)) {
+                        Text(editStatus, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontSize = 12.sp, color = Color(0xFFE0A63C))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { screen = Screen.POSICOES }) { Text("Cancelar") }
+                        Button(onClick = {
+                            if (ptz == null) { editStatus = "Configure a câmera primeiro"; return@Button }
+                            editStatus = "Salvando…"
+                            scope.launch {
+                                runCatching { ptz.setPreset(name) }
+                                    .onSuccess { token ->
+                                        when (editingPos) {
+                                            0 -> prefs.ptzToken1 = token
+                                            1 -> prefs.ptzToken2 = token
+                                            2 -> prefs.ptzToken3 = token
+                                            else -> prefs.ptzToken4 = token
+                                        }
+                                        status = "Posição $name salva nesta vista (com o zoom atual)"
+                                        screen = Screen.POSICOES
+                                    }
+                                    .onFailure { editStatus = "Salvar falhou: ${it.message}" }
+                            }
+                        }) { Text("Salvar nesta posição") }
+                    }
+                }
             }
         }
 
@@ -1168,6 +1383,150 @@ private fun BabaApp() {
             }
         }
 
+        Screen.RELATORIO -> {
+            var selectedNight by remember { mutableLongStateOf(nightStartFor(System.currentTimeMillis())) }
+            val allEvents = remember(historyRaw) { parseHistory(historyRaw) }
+            val winStart = selectedNight
+            val winEnd = winStart + 12 * 3600_000L
+            val isCurrent = winStart == nightStartFor(System.currentTimeMillis())
+            val effEnd = if (isCurrent) minOf(winEnd, System.currentTimeMillis()) else winEnd
+            val nightEvents = allEvents.filter { it.ts in winStart..winEnd }
+            val awakenings = groupAwakenings(nightEvents)
+            var longestMin = 0L
+            run {
+                var prev = winStart
+                for (a in awakenings) {
+                    longestMin = maxOf(longestMin, (a.start - prev) / 60_000L)
+                    prev = maxOf(prev, a.end)
+                }
+                longestMin = maxOf(longestMin, (effEnd - prev) / 60_000L)
+            }
+            var downtimeMin = 0L
+            run {
+                var downAt: Long? = null
+                for (e in nightEvents) {
+                    if (e.kind == "offline" && downAt == null) downAt = e.ts
+                    if (e.kind == "online" && downAt != null) {
+                        downtimeMin += (e.ts - downAt) / 60_000L
+                        downAt = null
+                    }
+                }
+                if (downAt != null) downtimeMin += (effEnd - downAt) / 60_000L
+            }
+            val totalMin = maxOf(1L, (effEnd - winStart) / 60_000L)
+            val coveragePct = (((totalMin - downtimeMin).coerceAtLeast(0) * 100) / totalMin).toInt()
+            val week = (6 downTo 0).map { back ->
+                val start = winStart - back * 24 * 3600_000L
+                val evs = allEvents.filter { it.ts in start..(start + 12 * 3600_000L) }
+                start to groupAwakenings(evs).size
+            }
+            val maxWeek = maxOf(1, week.maxOf { it.second })
+            val nightLabel = "Noite de " + SimpleDateFormat("EEEE, dd/MM", Locale.getDefault()).format(Date(winStart)) + " (19h às 07h)"
+            val nomeBebe = babyName
+            Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
+                BackTitle("7 · Como foi a noite") { screen = Screen.VIGIA }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    (if (nomeBebe.isNotBlank()) "$nomeBebe · " else "") + nightLabel,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Accent
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${awakenings.size}", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("despertares (eventos próximos contam como um só)", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(fmtDur(longestMin), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = GoodGreen)
+                        Text("maior tempo seguido dormindo", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("$coveragePct%", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (coveragePct >= 90) GoodGreen else Color(0xFFE0A63C))
+                        Text(
+                            if (downtimeMin > 0) "da noite monitorada (sem vigia: ${fmtDur(downtimeMin)})" else "da noite monitorada, sem quedas registradas",
+                            fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Linha do tempo da noite", fontWeight = FontWeight.SemiBold)
+                Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+                    val y = size.height / 2
+                    drawLine(Color(0xFF3A4756), Offset(0f, y), Offset(size.width, y), strokeWidth = 3f)
+                    for (a in awakenings) {
+                        val x = ((a.start - winStart).toFloat() / (winEnd - winStart)) * size.width
+                        drawCircle(AlertRed, radius = 8f, center = Offset(x, y))
+                    }
+                    val nowX = ((effEnd - winStart).toFloat() / (winEnd - winStart)) * size.width
+                    drawLine(Color(0xFF5F6E7E), Offset(nowX, 4f), Offset(nowX, size.height - 4f), strokeWidth = 2f)
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("19h", "21h", "23h", "01h", "03h", "05h", "07h").forEach {
+                        Text(it, Modifier.weight(1f), fontSize = 9.sp, color = Color(0xFF5F6E7E))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (awakenings.isEmpty()) {
+                    Text(
+                        "Nenhum despertar registrado nesta noite. Os dados aparecem aqui a partir dos eventos reais da vigia (Soneca/Repouso).",
+                        fontSize = 13.sp, color = Color(0xFF9AA7B4)
+                    )
+                } else {
+                    awakenings.forEachIndexed { i, a ->
+                        val dur = maxOf(1L, (a.end - a.start) / 60_000L)
+                        Text(
+                            "${i + 1}. ${fmtClock(a.start)} — despertou (${a.kinds.joinToString(" + ") { kindLabel(it) }}, durou ~${fmtDur(dur)}, ${a.count} ${if (a.count == 1) "sinal" else "sinais"})",
+                            Modifier.padding(top = 5.dp), fontSize = 14.sp, color = Color(0xFFC9D4E0)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Últimos 7 dias (despertares por noite)", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.Bottom) {
+                    week.forEach { (start, count) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("$count", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                Modifier.width(20.dp).height((8 + 56 * count / maxWeek).dp)
+                                    .clip(RoundedCornerShape(4.dp)).background(if (start == winStart) Accent else Color(0xFF2A3646))
+                            )
+                            Text(SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(start)), fontSize = 9.sp, color = Color(0xFF5F6E7E))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { selectedNight -= 24 * 3600_000L }) { Text("← Noite anterior") }
+                    if (!isCurrent) OutlinedButton(onClick = { selectedNight += 24 * 3600_000L }) { Text("Próxima →") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = {
+                        val lines = mutableListOf<String>()
+                        lines += "— Resumo"
+                        lines += "Despertares: ${awakenings.size}"
+                        lines += "Maior tempo seguido dormindo: ${fmtDur(longestMin)}"
+                        lines += "Cobertura da vigia: $coveragePct%" + if (downtimeMin > 0) " (sem monitoramento: ${fmtDur(downtimeMin)})" else " (sem quedas registradas)"
+                        lines += ""
+                        lines += "— Despertares"
+                        if (awakenings.isEmpty()) lines += "Nenhum despertar registrado."
+                        awakenings.forEachIndexed { i, a ->
+                            val dur = maxOf(1L, (a.end - a.start) / 60_000L)
+                            lines += "${i + 1}. ${fmtClock(a.start)} — ${a.kinds.joinToString(" + ") { kindLabel(it) }}, durou ~${fmtDur(dur)} (${a.count} sinais)"
+                        }
+                        lines += ""
+                        lines += "— Últimos 7 dias"
+                        week.forEach { (start, count) ->
+                            lines += SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(start)) + ": $count despertares"
+                        }
+                        shareNightPdf(context, nomeBebe, nightLabel, lines)
+                    }) { Text("Compartilhar relatório (PDF)") }
+                }
+                Text(
+                    "Só entra dado real: eventos detectados pela vigia neste aparelho (últimos 30 dias). Períodos com a câmera sem responder entram como falta de cobertura, não como sono.",
+                    Modifier.padding(top = 8.dp), fontSize = 11.sp, color = Color(0xFF5F6E7E)
+                )
+            }
+        }
+
         Screen.AJUSTES -> {
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
                 BackTitle("6 · Ajustes e Diagnóstico") { screen = Screen.LIVE }
@@ -1197,6 +1556,15 @@ private fun BabaApp() {
                         }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                Text("Bebê", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    babyName,
+                    { babyName = it; prefs.babyName = it },
+                    label = { Text("Nome do bebê (aparece no Ao Vivo e no relatório)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
                 Spacer(Modifier.height(14.dp))
                 Text("Aparelho dedicado (A22)", fontWeight = FontWeight.SemiBold)
                 var bootOn by remember { mutableStateOf(prefs.bootStart) }
@@ -1230,22 +1598,41 @@ private fun BabaApp() {
             DisposableEffect(ip) {
                 onDispose { monitor.stop() }
             }
+            var downSince by remember { mutableLongStateOf(0L) }
+            var downOpen by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 var hits = 0
                 val needHits = 2
                 while (true) {
                     now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    if (ip.isNotBlank() && prefs.motionOn) {
+                    if (ip.isNotBlank()) {
                         val level = monitor.motionLevel(prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
-                        val threshold = 0.10f - prefs.motionSens * 0.0008f
-                        if (level != null && level > threshold) {
-                            hits++
-                            if (hits >= needHits) {
-                                hits = 0
-                                triggerAlert("Movimento no berço")
+                        // Cobertura da noite: mais de 1 min sem quadro = periodo sem monitoramento
+                        val nowMs = System.currentTimeMillis()
+                        if (level == null) {
+                            if (downSince == 0L) downSince = nowMs
+                            else if (nowMs - downSince > 60_000L && !downOpen) {
+                                recordHistory("offline")
+                                downOpen = true
                             }
-                        } else if (level != null) {
-                            hits = 0
+                        } else {
+                            if (downOpen) {
+                                recordHistory("online")
+                                downOpen = false
+                            }
+                            downSince = 0L
+                        }
+                        if (prefs.motionOn && level != null) {
+                            val threshold = 0.10f - prefs.motionSens * 0.0008f
+                            if (level > threshold) {
+                                hits++
+                                if (hits >= needHits) {
+                                    hits = 0
+                                    triggerAlert("Movimento no berço")
+                                }
+                            } else {
+                                hits = 0
+                            }
                         }
                     }
                     delay(800)
