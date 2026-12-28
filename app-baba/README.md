@@ -2,6 +2,12 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.3-teste (27/12/2026)
+
+- **Player trocado para o motor VLC (LibVLC):** o player anterior (ExoPlayer) ficava com tela preta nesta câmera mesmo por TCP; o VLC foi o que funcionou no teste manual. RTSP por TCP, `network-caching=250` para atraso baixo.
+- **Tela cheia imersiva:** com o app aberto somem a barra de status e a de navegação do Android (voltam ao arrastar da borda).
+- **Botões do menu menores e legíveis:** texto branco, altura menor, painel mais baixo sobre o vídeo.
+
 ## Versão 0.2-teste (27/12/2026)
 
 - **Correção do vídeo:** RTSP forçado por **TCP** (MC210 ficava com tela preta no UDP padrão; no VLC/TCP funciona) e erro do player visível na tela em vez de tela preta muda.

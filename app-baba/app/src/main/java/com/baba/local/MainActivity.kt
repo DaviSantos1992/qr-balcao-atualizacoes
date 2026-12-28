@@ -65,12 +65,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
-import androidx.media3.ui.PlayerView
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -139,9 +137,24 @@ private val GoodGreen = Color(0xFF35A06F)
 private val AlertRed = Color(0xFFD64545)
 
 class MainActivity : ComponentActivity() {
+    private fun hideSystemBars() {
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = BgDark, surface = Panel)) {
                 Surface(modifier = Modifier.fillMaxSize(), color = BgDark) {
@@ -212,38 +225,47 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
         return
     }
     val context = LocalContext.current
-    val player = remember(ip, user, pass, stream) {
+    // Motor VLC (o mesmo do app VLC, que funcionou nesta camera):
+    // RTSP por TCP e pouca espera de rede para manter o atraso baixo.
+    val libVlc = remember {
+        LibVLC(context, arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0"))
+    }
+    val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
+    DisposableEffect(ip, user, pass, stream) {
+        onStatus("Conectando em rtsp://$ip:554/$stream …")
+        val listener = MediaPlayer.EventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
+                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
+                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
+            }
+        }
+        mediaPlayer.setEventListener(listener)
         val uri = "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$stream"
-        // TCP forcado: e o transporte que o VLC usa e que a MC210 prefere.
-        // No UDP padrao do player a tela ficava preta nesta camera.
-        val source = RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
-            .createMediaSource(MediaItem.fromUri(uri))
-        ExoPlayer.Builder(context).build().also {
-            it.setMediaSource(source)
-            it.prepare()
-            it.playWhenReady = true
+        val media = Media(libVlc, android.net.Uri.parse(uri))
+        media.addOption(":rtsp-tcp")
+        media.addOption(":network-caching=250")
+        mediaPlayer.media = media
+        media.release()
+        mediaPlayer.play()
+        onDispose {
+            mediaPlayer.setEventListener(null)
+            mediaPlayer.stop()
         }
     }
-    DisposableEffect(player) {
-        onStatus("Conectando em rtsp://$ip:554/$stream …")
-        val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                onStatus("Erro no vídeo: ${error.errorCodeName} — ${error.message ?: "sem detalhes"}")
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) onStatus("Vídeo conectado")
-            }
-        }
-        player.addListener(listener)
+    DisposableEffect(Unit) {
         onDispose {
-            player.removeListener(listener)
-            player.release()
+            mediaPlayer.release()
+            libVlc.release()
         }
     }
     Box(modifier = modifier) {
         AndroidView(
-            factory = { ctx -> PlayerView(ctx).also { it.player = player; it.useController = false } },
+            factory = { ctx ->
+                VLCVideoLayout(ctx).also { layout ->
+                    mediaPlayer.attachViews(layout, null, false, false)
+                }
+            },
             modifier = Modifier.fillMaxSize()
         )
         if (showMask) {
@@ -256,18 +278,18 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
 private fun Tile(label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(64.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent)
-        else ButtonDefaults.buttonColors(containerColor = Color(0xFF232F3D))
-    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
+    ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
 private fun HoldPtzButton(label: String, x: Float, y: Float, ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Box(
-        modifier = modifier.height(56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF232F3D))
+        modifier = modifier.height(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A3646))
             .pointerInput(ptz, x, y) {
                 detectTapGestures(onPress = {
                     if (ptz == null) {
@@ -397,7 +419,7 @@ private fun BabaApp() {
                 ) { Text("AO VIVO · ${if (liveStream == "stream1") "2K" else "leve"}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { menuOpen = !menuOpen },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(64.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(54.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
                 ) { Text("☰", fontSize = 26.sp) }
@@ -405,19 +427,19 @@ private fun BabaApp() {
                 if (menuOpen) {
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Color(0xFF141B23)).padding(14.dp)
+                            .background(Color(0xF0141B23)).padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Opções", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Opções", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
-                            Text("toque no vídeo para fechar", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                            Text("toque no vídeo para fechar", fontSize = 11.sp, color = Color(0xFF9AA7B4))
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile("Segurar p/ falar", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
-                            Tile("Mover câmera", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
+                            Tile("Falar (segurar)", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
+                            Tile("Mover", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
                             Tile("Brilho", Modifier.weight(1f)) { status = "Brilho noturno: ajuste do Android por enquanto" }
-                            Tile("Soneca 5 min", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            Tile("Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
