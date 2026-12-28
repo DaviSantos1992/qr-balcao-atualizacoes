@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.2.0",
+  "versionCode": 10,
+  "versionName": "1.3.0",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Relatório Como foi a noite (despertares reais, maior sono, cobertura, 7 dias e PDF), nome do bebê no Ao Vivo, Posições com editor em tela cheia e zoom por pinça no Ao Vivo."
+  "notes": "Vigia em segundo plano e com o celular bloqueado (abre sozinho no Alerta), editor de posições com quadro editável e zoom por pinça, tela acompanha os dois lados deitado e raio verde quando está carregando."
 }

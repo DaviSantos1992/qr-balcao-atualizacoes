@@ -11,12 +11,16 @@ import android.os.Vibrator
 import android.view.TextureView
 import android.os.Bundle
 import android.view.WindowManager
+import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -53,6 +57,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
@@ -174,6 +179,12 @@ private class Prefs(context: Context) {
     var bootStart: Boolean
         get() = p.getBoolean("bootStart", true)
         set(v) = p.edit().putBoolean("bootStart", v).apply()
+    var vigiaBg: Boolean
+        get() = p.getBoolean("vigiaBg", false)
+        set(v) = p.edit().putBoolean("vigiaBg", v).apply()
+    var silencedUntilPref: Long
+        get() = p.getLong("silencedUntil", 0L)
+        set(v) = p.edit().putLong("silencedUntil", v).apply()
     var ptzToken1: String
         get() = p.getString("ptzToken1", "") ?: ""
         set(v) = p.edit().putString("ptzToken1", v).apply()
@@ -328,6 +339,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(VigiaService.EXTRA_ALERT_KIND)?.let { AlertBus.pendingKind = it }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
@@ -343,6 +360,7 @@ class MainActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        intent?.getStringExtra(VigiaService.EXTRA_ALERT_KIND)?.let { AlertBus.pendingKind = it }
         hideSystemBars()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = BgDark, surface = Panel)) {
@@ -607,6 +625,12 @@ private fun HoldPtzButton(label: String, x: Float, y: Float, ptz: OnvifPtz?, onS
     ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
 }
 
+private fun isCharging(context: Context): Boolean {
+    val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    return status == BatteryManager.BATTERY_STATUS_CHARGING
+}
+
 private fun batteryPct(context: Context): Int {
     val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -615,26 +639,6 @@ private fun batteryPct(context: Context): Int {
 }
 
 
-@Composable
-private fun ZoomHoldButton(label: String, z: Float, ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    Box(
-        modifier = modifier.height(44.dp).width(54.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.55f))
-            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-            .pointerInput(ptz, z) {
-                detectTapGestures(onPress = {
-                    if (ptz == null) {
-                        onStatus("Configure a câmera para dar zoom (ONVIF)")
-                    } else {
-                        scope.launch { runCatching { ptz.zoom(z) }.onFailure { onStatus("Zoom falhou: ${it.message}") } }
-                        tryAwaitRelease()
-                        scope.launch { ptz.stop() }
-                    }
-                })
-            },
-        contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White) }
-}
 
 @Composable
 private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier, onMove: () -> Unit = {}) {
@@ -734,7 +738,8 @@ private fun BabaApp() {
         historyRaw = lines.joinToString("\n")
         prefs.historyRaw = historyRaw
     }
-    var silencedUntil by remember { mutableLongStateOf(0L) }
+    var silencedUntil by remember { mutableLongStateOf(prefs.silencedUntilPref) }
+    var bgOn by remember { mutableStateOf(prefs.vigiaBg) }
     var babyName by remember { mutableStateOf(prefs.babyName) }
     var listenOn by remember { mutableStateOf(prefs.listenOn) }
     var volume by remember { mutableIntStateOf(prefs.volumePref) }
@@ -750,10 +755,10 @@ private fun BabaApp() {
         if (ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
     }
 
-    fun triggerAlert(kindLabel: String) {
+    fun triggerAlert(kindLabel: String, record: Boolean = true) {
         if (System.currentTimeMillis() < silencedUntil) return
         motive = kindLabel
-        recordHistory(if (kindLabel.startsWith("Som")) "sound" else "motion")
+        if (record) recordHistory(if (kindLabel.startsWith("Som")) "sound" else "motion")
         val nowTxt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         lastEvent = "$nowTxt · $kindLabel"
         val lines = (listOf(lastEvent) + eventLog.split("\n").filter { it.isNotBlank() }).take(6)
@@ -764,6 +769,35 @@ private fun BabaApp() {
             ToneGenerator(AudioManager.STREAM_ALARM, 80).startTone(ToneGenerator.TONE_PROP_BEEP, 350)
         }
         screen = Screen.ALERTA
+    }
+
+    // Alerta vindo da vigia em segundo plano: abre nesta tela mesmo com o app atras
+    LaunchedEffect(Unit) {
+        while (true) {
+            val kind = AlertBus.pendingKind
+            if (kind != null) {
+                AlertBus.pendingKind = null
+                triggerAlert(kind, record = false)
+            }
+            delay(700)
+        }
+    }
+
+    // Liga/desliga da vigia em segundo plano (com permissao de notificacao no Android 13+)
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun setBgVigia(on: Boolean) {
+        bgOn = on
+        prefs.vigiaBg = on
+        if (on) {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            VigiaService.start(context)
+            status = "Vigia em segundo plano ligada"
+        } else {
+            VigiaService.stop(context)
+            status = "Vigia em segundo plano desligada"
+        }
     }
 
     // Reconexão automática: caiu -> tenta de novo; se o IP mudou (viagem), procura a câmera de novo
@@ -956,7 +990,13 @@ private fun BabaApp() {
                         Spacer(Modifier.width(6.dp))
                         Text(if (ip.isBlank()) "Sem câmera" else babyName.ifBlank { "MC210 · Berço" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", Modifier.align(Alignment.CenterEnd), fontSize = 12.sp, color = Color(0xFFD7E1EC))
+                    Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", fontSize = 12.sp, color = Color(0xFFD7E1EC))
+                        if (isCharging(context)) {
+                            Spacer(Modifier.width(3.dp))
+                            Icon(Icons.Filled.Bolt, contentDescription = "Carregando", tint = GoodGreen, modifier = Modifier.size(14.dp))
+                        }
+                    }
                 }
                 Button(
                     onClick = { menuOpen = !menuOpen },
@@ -1282,21 +1322,75 @@ private fun BabaApp() {
             val editUri = remember(ip, user, pass, liveStream) {
                 "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$liveStream"
             }
-            var editStatus by remember { mutableStateOf("Mova a câmera e toque em Salvar nesta posição") }
+            var editStatus by remember { mutableStateOf("Mova a câmera, arraste as pontas azuis e toque em Salvar") }
+            var eml by remember { mutableFloatStateOf(prefs.maskL) }
+            var emt by remember { mutableFloatStateOf(prefs.maskT) }
+            var emr by remember { mutableFloatStateOf(prefs.maskR) }
+            var emb by remember { mutableFloatStateOf(prefs.maskB) }
+            var eZoom by remember { mutableFloatStateOf(1f) }
+            var ePanX by remember { mutableFloatStateOf(0f) }
+            var ePanY by remember { mutableFloatStateOf(0f) }
+            var editSize by remember { mutableStateOf(IntSize.Zero) }
             DisposableEffect(Unit) { onDispose { monitor.stop() } }
             Box(Modifier.fillMaxSize()) {
-                if (ip.isNotBlank()) {
-                    AndroidView(
-                        factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, editUri) } },
-                        onRelease = { monitor.stop() },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
-                        Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
+                Box(
+                    Modifier.fillMaxSize()
+                        .onSizeChanged { editSize = it }
+                        .graphicsLayer {
+                            scaleX = eZoom
+                            scaleY = eZoom
+                            translationX = ePanX
+                            translationY = ePanY
+                        }
+                ) {
+                    if (ip.isNotBlank()) {
+                        AndroidView(
+                            factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, editUri) } },
+                            onRelease = { monitor.stop() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
+                            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
+                        }
                     }
+                    // O quadro azul aqui e editavel: cada ponta se move sozinha e salva junto com a posicao
+                    MascaraEditor(
+                        eml, emt, emr, emb,
+                        onCorner = { idx, dx, dy ->
+                            when (idx) {
+                                0 -> { eml = (eml + dx).coerceIn(0f, emr - 0.08f); emt = (emt + dy).coerceIn(0f, emb - 0.08f) }
+                                1 -> { emr = (emr + dx).coerceIn(eml + 0.08f, 1f); emt = (emt + dy).coerceIn(0f, emb - 0.08f) }
+                                2 -> { emr = (emr + dx).coerceIn(eml + 0.08f, 1f); emb = (emb + dy).coerceIn(emt + 0.08f, 1f) }
+                                3 -> { eml = (eml + dx).coerceIn(0f, emr - 0.08f); emb = (emb + dy).coerceIn(emt + 0.08f, 1f) }
+                            }
+                            prefs.maskL = eml; prefs.maskT = emt; prefs.maskR = emr; prefs.maskB = emb
+                        },
+                        onMoveAll = { dx, dy ->
+                            val w = emr - eml
+                            val h = emb - emt
+                            eml = (eml + dx).coerceIn(0f, 1f - w)
+                            emt = (emt + dy).coerceIn(0f, 1f - h)
+                            emr = eml + w
+                            emb = emt + h
+                            prefs.maskL = eml; prefs.maskT = emt; prefs.maskR = emr; prefs.maskB = emb
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        pinchEnabled = true,
+                        onPinch = { factor, px, py ->
+                            val nz = (eZoom * factor).coerceIn(1f, 4f)
+                            eZoom = nz
+                            if (nz <= 1.01f) {
+                                ePanX = 0f; ePanY = 0f
+                            } else if (editSize.width > 0) {
+                                val maxX = editSize.width * (nz - 1f) / 2f
+                                val maxY = editSize.height * (nz - 1f) / 2f
+                                ePanX = (ePanX + px).coerceIn(-maxX, maxX)
+                                ePanY = (ePanY + py).coerceIn(-maxY, maxY)
+                            }
+                        }
+                    )
                 }
-                MaskOverlay(Modifier.fillMaxSize(), false, prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
                 Row(
                     Modifier.align(Alignment.TopStart).padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1313,12 +1407,11 @@ private fun BabaApp() {
                     Modifier.align(Alignment.BottomStart).padding(16.dp),
                     onMove = { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = false }
                 )
-                Row(
-                    Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ZoomHoldButton("−", -0.4f, ptz, { editStatus = it })
-                    ZoomHoldButton("+", 0.4f, ptz, { editStatus = it })
+                if (eZoom > 1.05f) {
+                    OutlinedButton(
+                        onClick = { eZoom = 1f; ePanX = 0f; ePanY = 0f },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                    ) { Text("Voltar ao tamanho normal") }
                 }
                 Column(
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1362,7 +1455,18 @@ private fun BabaApp() {
                 BackTitle("5 · Bateria e Tomada — A22 + Tomada Kian") { screen = Screen.LIVE }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) { Text(if (pct >= 0) "$pct%" else "--", fontSize = 44.sp, fontWeight = FontWeight.Bold); Text("Bateria do A22 agora (real)", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (pct >= 0) "$pct%" else "--", fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                            if (isCharging(context)) {
+                                Icon(Icons.Filled.Bolt, contentDescription = "Carregando", tint = GoodGreen, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                        Text(
+                            if (isCharging(context)) "Carregando agora" else "Bateria do A22 agora (real)",
+                            fontSize = 13.sp, color = Color(0xFF9AA7B4)
+                        )
+                    }
                     Column(Modifier.weight(1f)) { Text("$high%", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = GoodGreen); Text("Desligar a tomada neste nível", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
                     Column(Modifier.weight(1f)) { Text("$low%", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE0A63C)); Text("Religar a tomada neste nível", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
                 }
@@ -1572,6 +1676,10 @@ private fun BabaApp() {
                     Text("Abrir a babá sozinha ao ligar/reiniciar o aparelho", Modifier.weight(1f), fontSize = 14.sp, color = Color(0xFFC9D4E0))
                     Switch(bootOn, { bootOn = it; prefs.bootStart = it })
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vigiar com o app em segundo plano ou o celular bloqueado (a câmera detecta e o Alerta abre sozinho)", Modifier.weight(1f), fontSize = 14.sp, color = Color(0xFFC9D4E0))
+                    Switch(bgOn, { setBgVigia(it) })
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {
                         runCatching { (context as? android.app.Activity)?.startLockTask() }
@@ -1641,9 +1749,9 @@ private fun BabaApp() {
             LaunchedEffect(Unit) {
                 while (true) {
                     if (ip.isNotBlank() && ptz != null) {
-                        val kinds = runCatching { ptz.pullEventKinds() }.getOrDefault(emptyList())
-                        if ("sound" in kinds && prefs.soundOn) triggerAlert("Som (choro)")
-                        else if ("motion" in kinds && prefs.motionOn) triggerAlert("Movimento no berço")
+                        val kinds = runCatching { ptz.pullEventKinds() }.getOrNull()
+                        if (kinds != null && "sound" in kinds && prefs.soundOn) triggerAlert("Som (choro)")
+                        else if (kinds != null && "motion" in kinds && prefs.motionOn) triggerAlert("Movimento no berço")
                     }
                     delay(2500)
                 }
@@ -1678,6 +1786,16 @@ private fun BabaApp() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { screen = Screen.LIVE }) { Text("Tocar para ver o bebê") }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { setBgVigia(!bgOn) }) {
+                        Text(if (bgOn) "Vigia com tela bloqueada: LIGADA (toque p/ desligar)" else "Vigiar também com a tela bloqueada")
+                    }
+                    if (bgOn) {
+                        Text(
+                            "Pode bloquear o celular: a câmera vigia e o Alerta abre sozinho por cima do bloqueio.",
+                            color = Color(0xFF5F6E7E), fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
@@ -1698,7 +1816,7 @@ private fun BabaApp() {
                     maskL = prefs.maskL, maskT = prefs.maskT, maskR = prefs.maskR, maskB = prefs.maskB)
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tile("Ouvir agora", Modifier.weight(1f), primary = true) { listenOn = true; prefs.listenOn = true; screen = Screen.LIVE }
-                    Tile("Silenciar 5 min", Modifier.weight(1f)) { silencedUntil = System.currentTimeMillis() + 5 * 60_000L; screen = Screen.REPOUSO }
+                    Tile("Silenciar 5 min", Modifier.weight(1f)) { silencedUntil = System.currentTimeMillis() + 5 * 60_000L; prefs.silencedUntilPref = silencedUntil; screen = Screen.REPOUSO }
                     Text("Apaga sozinha em ${onTime}s", fontSize = 12.sp, color = Color(0xFF9AA7B4))
                 }
             }
@@ -1711,7 +1829,9 @@ private fun MascaraEditor(
     l: Float, t: Float, r: Float, b: Float,
     onCorner: (Int, Float, Float) -> Unit,
     onMoveAll: (Float, Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pinchEnabled: Boolean = false,
+    onPinch: (Float, Float, Float) -> Unit = { _, _, _ -> }
 ) {
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
@@ -1751,6 +1871,41 @@ private fun MascaraEditor(
                             }
                         }
                     }
+            )
+        }
+        // Pinca com 2 dedos: amplia a imagem (so a exibicao). 1 dedo continua nas pontas/quadro.
+        if (pinchEnabled) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        var pinching = false
+                        var lastDist = 0f
+                        var lastCx = 0f
+                        var lastCy = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2) {
+                                val cx = pressed.map { it.position.x }.average().toFloat()
+                                val cy = pressed.map { it.position.y }.average().toFloat()
+                                val dx = pressed[0].position.x - pressed[1].position.x
+                                val dy = pressed[0].position.y - pressed[1].position.y
+                                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                                if (pinching && lastDist > 0f) {
+                                    onPinch(dist / lastDist, cx - lastCx, cy - lastCy)
+                                }
+                                pinching = true
+                                lastDist = dist
+                                lastCx = cx
+                                lastCy = cy
+                                pressed.forEach { it.consume() }
+                            } else if (pinching) {
+                                pressed.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
             )
         }
     }

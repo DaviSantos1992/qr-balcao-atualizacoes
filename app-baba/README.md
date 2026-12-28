@@ -2,6 +2,13 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.3.0 (28/12/2026)
+
+- **Vigia em segundo plano/bloqueado:** novo `VigiaService` (serviço em primeiro plano, notificação fixa “vigiando”). Ligável na Soneca ou nos Ajustes. Detecta pelos eventos da própria câmera (ONVIF), grava no histórico/cobertura, respeita o silenciar (persistido) e dispara notificação de tela cheia que abre o Alerta por cima do bloqueio (`setShowWhenLocked`/`setTurnScreenOn` já estavam na Activity). Volta sozinho após reiniciar se estava ligado. Neste modo quem detecta é a câmera — o quadro do berço medido pelo app vale na Soneca com o app aberto.
+- **Editor de posição completo:** o quadro azul na tela de editar posição agora é editável (4 pontas livres, salva junto com a posição) e o zoom virou **pinça** (imagem + quadro ampliam juntos, 1×–4×, botão para voltar ao normal). Os botões +/− de zoom da câmera saíram (a MC210 não respondeu ao zoom ONVIF).
+- **Rotação:** `sensorLandscape` — acompanha os dois lados deitado, nunca fica em pé nem de cabeça para baixo.
+- **Raio de carregando:** ícone de raio verde ao lado da porcentagem (inicial e tela Bateria) só enquanto `BATTERY_STATUS_CHARGING`; some fora da tomada ou com 100%.
+
 ## Versão 1.2.0 (28/12/2026)
 
 - **Relatório “Como foi a noite”:** histórico real da vigia gravado no aparelho (30 dias, com data/hora). Despertares agrupados (eventos em até 10 min contam como um só, com duração), maior tempo seguido dormindo, cobertura honesta (períodos sem resposta da câmera entram como falta de monitoramento), linha do tempo 19h–07h e gráfico dos últimos 7 dias. Botão **Compartilhar relatório (PDF)** gera o PDF e abre o compartilhar do Android (a pessoa escolhe o destino).

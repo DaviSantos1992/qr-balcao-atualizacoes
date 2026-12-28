@@ -147,7 +147,8 @@ class OnvifPtz(
      * Lista vazia = nada novo ou câmera sem eventos ONVIF (a vigia de
      * movimento pelo quadro continua valendo nesse caso).
      */
-    suspend fun pullEventKinds(): List<String> {
+    /** Null = câmera não respondeu (para a cobertura); lista vazia = respondeu, sem evento novo. */
+    suspend fun pullEventKinds(): List<String>? {
         return try {
             ensureEvents()
             if (subscriptionUrl == null) {
@@ -173,7 +174,7 @@ class OnvifPtz(
             kinds.toList()
         } catch (e: Exception) {
             subscriptionUrl = null
-            emptyList()
+            null
         }
     }
 
