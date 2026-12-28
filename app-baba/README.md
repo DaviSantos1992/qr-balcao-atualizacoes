@@ -2,6 +2,14 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.5.0 (28/12/2026)
+
+- **Recorte correto:** mostrar a área de uma posição não estica mais a imagem. Escala uniforme sempre; se a área é “em pé” (mais alta que larga), ela **deita** (gira 90°) na tela com o zoom certo — vale no Ao Vivo e no “Ver só a área” do editor (`cropTransform`).
+- **Quedas da câmera identificadas:** o relatório “Como foi a noite” lista cada queda (caiu → voltou, duração) e inclui no PDF. Com a vigia em segundo plano, se o celular perder carga durante a queda, marca **provável queda de energia** (evento `energia` gravado pelo `VigiaService`; o ciclo normal da tomada não confunde porque a câmera segue respondendo).
+- **Medidor de movimento ao vivo** na Vigia: prévia (stream2) + barra com o nível real dentro do quadro do berço, verde/vermelha conforme o limite calculado da sensibilidade — calibrar sem chute.
+- **Aviso de câmera fora do ar:** mais de 5 min sem resposta durante a vigia dispara o alerta “Câmera fora do ar” na Soneca e notificação de tela cheia no serviço em segundo plano.
+- **Assistente “Vou viajar”** na tela da câmera: procura na rede nova (WS-Discovery), testa RTSP/ONVIF e, se ok, salva e abre o Ao Vivo.
+
 ## Versão 1.4.1 (28/12/2026)
 
 - **Correção do quadro azul no editor de posições:** ele não arrastava porque três camadas de gesto (pontas, mover o quadro e pinça) disputavam o mesmo toque. O `MascaraEditor` virou um gesto único (`awaitEachGesture`): perto de uma ponta move só ela, dentro do quadro move o quadro, dois dedos fazem a pinça. As pontas viraram só desenho.

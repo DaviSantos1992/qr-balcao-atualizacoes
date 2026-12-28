@@ -375,6 +375,31 @@ private fun shareNightPdf(context: Context, babyName: String, nightLabel: String
     }
 }
 
+private data class CropTransform(val scale: Float, val tx: Float, val ty: Float, val rotation: Float)
+
+/**
+ * Como mostrar so a area selecionada na tela (sempre deitada):
+ * - escala uniforme (nunca estica/deforma);
+ * - se a area e "em pe" (mais alta que larga), gira 90 graus para ela deitar
+ *   na tela com o zoom correto; senao, entra deitada como esta.
+ */
+private fun cropTransform(mask: List<Float>, width: Float, height: Float): CropTransform {
+    val cx = (mask[0] + mask[2]) / 2f
+    val cy = (mask[1] + mask[3]) / 2f
+    val regionW = (mask[2] - mask[0]) * width
+    val regionH = (mask[3] - mask[1]) * height
+    return if (regionH > regionW) {
+        // Area em pe: deita (90 graus) e encaixa inteira sem deformar
+        val s = minOf(width / regionH, height / regionW)
+        val vx = (cx - 0.5f) * width * s
+        val vy = (cy - 0.5f) * height * s
+        CropTransform(s, vy, -vx, 90f)
+    } else {
+        val s = minOf(width / regionW, height / regionH)
+        CropTransform(s, -(cx - 0.5f) * width * s, -(cy - 0.5f) * height * s, 0f)
+    }
+}
+
 private val Accent = Color(0xFF3B82C4)
 private val BgDark = Color(0xFF0D1116)
 private val Panel = Color(0xFF182029)
@@ -976,14 +1001,12 @@ private fun BabaApp() {
                         var tx = dispPanX
                         var ty = dispPanY
                         if (cropMask != null) {
-                            val csx = 1f / (cropMask[2] - cropMask[0])
-                            val csy = 1f / (cropMask[3] - cropMask[1])
-                            val ccx = (cropMask[0] + cropMask[2]) / 2f
-                            val ccy = (cropMask[1] + cropMask[3]) / 2f
-                            tx += (0.5f - ccx) * csx * size.width
-                            ty += (0.5f - ccy) * csy * size.height
-                            sx *= csx
-                            sy *= csy
+                            val ct = cropTransform(cropMask, size.width, size.height)
+                            rotationZ = ct.rotation
+                            tx += ct.tx * dispZoom
+                            ty += ct.ty * dispZoom
+                            sx *= ct.scale
+                            sy *= ct.scale
                         }
                         scaleX = sx
                         scaleY = sy
@@ -1201,6 +1224,42 @@ private fun BabaApp() {
                     OutlinedButton(onClick = { screen = Screen.LIVE }) { Text("Cancelar") }
                 }
                 Text("Confira o resultado do teste de conexão antes de salvar. Em viagem, use Procurar de novo nesta rede.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                Spacer(Modifier.height(12.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF182635)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Assistente: vou viajar (rede nova)", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Um toque: procura a câmera nesta rede, testa vídeo e movimento e, se estiver tudo ok, salva e abre o Ao Vivo.",
+                            fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            testResult = "Viagem: procurando a câmera nesta rede…"
+                            scope.launch {
+                                val found = OnvifPtz.discover()
+                                if (found == null) {
+                                    testResult = "Viagem: não achei a câmera. Confira se o repetidor está no mesmo nome/senha de casa e se a câmera já ligou."
+                                    return@launch
+                                }
+                                ip = found
+                                testResult = "Viagem: achei em $found. Testando…"
+                                val rtsp = OnvifPtz.tcpReachable(found, 554)
+                                val onvifMsg = if (user.isNotBlank()) {
+                                    runCatching { OnvifPtz(found, user, pass).testConnection() }
+                                        .getOrElse { "ONVIF falhou: ${it.message}" }
+                                } else "ONVIF: sem usuário/senha"
+                                if (rtsp) {
+                                    prefs.ip = found; prefs.user = user; prefs.pass = pass; prefs.liveStream = liveStream
+                                    testResult = "Viagem: tudo certo em $found ($onvifMsg). Salvei e vou ao Ao Vivo."
+                                    status = "Câmera da viagem salva: $found"
+                                    screen = Screen.LIVE
+                                } else {
+                                    testResult = "Viagem: a câmera respondeu na rede, mas o vídeo (554) não. Teste de novo em alguns segundos."
+                                }
+                            }
+                        }) { Text("Estou em rede nova — procurar e configurar") }
+                    }
+                }
             }
         }
 
@@ -1240,6 +1299,39 @@ private fun BabaApp() {
                         Button(onClick = { screen = Screen.RELATORIO }) { Text("Como foi a noite (relatório)") }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Text("Medidor ao vivo (dentro do quadro do berço)", fontWeight = FontWeight.SemiBold)
+                Text("Mexa no berço e veja a barrinha subir. Se passar da marca, a vigia dispara.", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                var liveLevel by remember { mutableFloatStateOf(0f) }
+                val meterUri = remember(ip, user, pass) {
+                    "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/stream2"
+                }
+                DisposableEffect(Unit) { onDispose { monitor.stop() } }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        monitor.motionLevel(prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)?.let { liveLevel = it }
+                        delay(350)
+                    }
+                }
+                if (ip.isNotBlank()) {
+                    AndroidView(
+                        factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, meterUri) } },
+                        onRelease = { monitor.stop() },
+                        modifier = Modifier.fillMaxWidth().height(110.dp).padding(top = 6.dp)
+                    )
+                }
+                val thrNow = 0.10f - prefs.motionSens * 0.0008f
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (liveLevel / 0.15f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                    color = if (liveLevel > thrNow) AlertRed else GoodGreen,
+                    trackColor = Color(0xFF2A3646)
+                )
+                Text(
+                    "Movimento agora: ${(liveLevel * 100).roundToInt()}% · dispara acima de ${(thrNow * 100).roundToInt()}% (sensibilidade ${prefs.motionSens})",
+                    fontSize = 12.sp, color = if (liveLevel > thrNow) AlertRed else Color(0xFF9AA7B4)
+                )
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "A vigia roda na tela Soneca/Repouso: o movimento é medido nos quadros dentro do quadro do berço e o som/choro é detectado pela própria câmera. Ao detectar, esta tela acende no Alerta, vibra, apita e anota o horário abaixo.",
@@ -1385,12 +1477,12 @@ private fun BabaApp() {
                         .onSizeChanged { editSize = it }
                         .graphicsLayer {
                             if (showAreaOnly) {
-                                val csx = 1f / (emr - eml)
-                                val csy = 1f / (emb - emt)
-                                scaleX = csx
-                                scaleY = csy
-                                translationX = (0.5f - (eml + emr) / 2f) * csx * size.width
-                                translationY = (0.5f - (emt + emb) / 2f) * csy * size.height
+                                val ct = cropTransform(listOf(eml, emt, emr, emb), size.width, size.height)
+                                scaleX = ct.scale
+                                scaleY = ct.scale
+                                translationX = ct.tx
+                                translationY = ct.ty
+                                rotationZ = ct.rotation
                             } else {
                                 scaleX = eZoom
                                 scaleY = eZoom
@@ -1569,6 +1661,22 @@ private fun BabaApp() {
             }
             val totalMin = maxOf(1L, (effEnd - winStart) / 60_000L)
             val coveragePct = (((totalMin - downtimeMin).coerceAtLeast(0) * 100) / totalMin).toInt()
+            val outages = mutableListOf<Triple<Long, Long, Boolean>>()
+            run {
+                var start: Long? = null
+                var power = false
+                for (e in nightEvents) {
+                    when (e.kind) {
+                        "offline" -> if (start == null) { start = e.ts; power = false }
+                        "energia" -> if (start != null) power = true
+                        "online" -> if (start != null) {
+                            outages += Triple(start!!, e.ts, power)
+                            start = null
+                        }
+                    }
+                }
+                if (start != null) outages += Triple(start!!, effEnd, power)
+            }
             val week = (6 downTo 0).map { back ->
                 val start = winStart - back * 24 * 3600_000L
                 val evs = allEvents.filter { it.ts in start..(start + 12 * 3600_000L) }
@@ -1635,6 +1743,19 @@ private fun BabaApp() {
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                Text("Quedas da câmera nesta noite", fontWeight = FontWeight.SemiBold)
+                if (outages.isEmpty()) {
+                    Text("Nenhuma queda registrada — a câmera respondeu a noite toda.", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = Color(0xFF9AA7B4))
+                } else {
+                    outages.forEach { (off, on, power) ->
+                        val dur = maxOf(1L, (on - off) / 60_000L)
+                        Text(
+                            "• ${fmtClock(off)} → ${fmtClock(on)} (${fmtDur(dur)})${if (power) " — provável queda de energia" else ""}",
+                            Modifier.padding(top = 4.dp), fontSize = 13.sp, color = Color(0xFFE0A63C)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 Text("Últimos 7 dias (despertares por noite)", fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.Bottom) {
                     week.forEach { (start, count) ->
@@ -1665,6 +1786,13 @@ private fun BabaApp() {
                         awakenings.forEachIndexed { i, a ->
                             val dur = maxOf(1L, (a.end - a.start) / 60_000L)
                             lines += "${i + 1}. ${fmtClock(a.start)} — ${a.kinds.joinToString(" + ") { kindLabel(it) }}, durou ~${fmtDur(dur)} (${a.count} sinais)"
+                        }
+                        lines += ""
+                        lines += "— Quedas da câmera"
+                        if (outages.isEmpty()) lines += "Nenhuma queda registrada."
+                        outages.forEach { (off, on, power) ->
+                            val dur = maxOf(1L, (on - off) / 60_000L)
+                            lines += "${fmtClock(off)} -> ${fmtClock(on)} (${fmtDur(dur)})" + if (power) " — provavel queda de energia" else ""
                         }
                         lines += ""
                         lines += "— Últimos 7 dias"
@@ -1790,6 +1918,7 @@ private fun BabaApp() {
             }
             var downSince by remember { mutableLongStateOf(0L) }
             var downOpen by remember { mutableStateOf(false) }
+            var downWarned by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 var hits = 0
                 val needHits = 2
@@ -1805,12 +1934,18 @@ private fun BabaApp() {
                                 recordHistory("offline")
                                 downOpen = true
                             }
+                            // Mais de 5 min sem camera durante a vigia: avisa na hora
+                            if (downOpen && !downWarned && nowMs - downSince > 5 * 60_000L) {
+                                downWarned = true
+                                triggerAlert("Câmera fora do ar", record = false)
+                            }
                         } else {
                             if (downOpen) {
                                 recordHistory("online")
                                 downOpen = false
                             }
                             downSince = 0L
+                            downWarned = false
                         }
                         if (prefs.motionOn && level != null) {
                             val threshold = 0.10f - prefs.motionSens * 0.0008f
