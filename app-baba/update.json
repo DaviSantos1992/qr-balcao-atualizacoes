@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.1.0",
+  "versionCode": 9,
+  "versionName": "1.2.0",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Menu em uma linha, Ao vivo corrigido, foto da câmera no quadro do berço com pontas livres, brilho/volume/Tela lembrados ao reabrir, Posições com imagem, joystick e zoom, e Visão completa."
+  "notes": "Relatório Como foi a noite (despertares reais, maior sono, cobertura, 7 dias e PDF), nome do bebê no Ao Vivo, Posições com editor em tela cheia e zoom por pinça no Ao Vivo."
 }

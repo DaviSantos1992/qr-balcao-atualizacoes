@@ -12,8 +12,8 @@ android {
         applicationId = "com.baba.local"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.1.0"
+        versionCode = 9
+        versionName = "1.2.0"
         ndk {
             // So o chip do A22 e dos celulares atuais: sem isso o APK passa de 190 MB
             abiFilters += "arm64-v8a"
