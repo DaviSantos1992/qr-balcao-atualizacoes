@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -79,9 +80,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -157,6 +160,15 @@ private class Prefs(context: Context) {
     var listenOn: Boolean
         get() = p.getBoolean("listenOn", true)
         set(v) = p.edit().putBoolean("listenOn", v).apply()
+    var brightnessPref: Float
+        get() = p.getFloat("brightness", 0.7f)
+        set(v) = p.edit().putFloat("brightness", v).apply()
+    var volumePref: Int
+        get() = p.getInt("volume", 80)
+        set(v) = p.edit().putInt("volume", v).apply()
+    var fillModePref: Boolean
+        get() = p.getBoolean("fillMode", false)
+        set(v) = p.edit().putBoolean("fillMode", v).apply()
     var bootStart: Boolean
         get() = p.getBoolean("bootStart", true)
         set(v) = p.edit().putBoolean("bootStart", v).apply()
@@ -169,6 +181,9 @@ private class Prefs(context: Context) {
     var ptzToken3: String
         get() = p.getString("ptzToken3", "") ?: ""
         set(v) = p.edit().putString("ptzToken3", v).apply()
+    var ptzToken4: String
+        get() = p.getString("ptzToken4", "") ?: ""
+        set(v) = p.edit().putString("ptzToken4", v).apply()
     var eventLog: String
         get() = p.getString("eventLog", "") ?: ""
         set(v) = p.edit().putString("eventLog", v).apply()
@@ -250,10 +265,16 @@ private class VlcHolder(context: Context) {
     private var lastUri: String? = null
     private var lastOnConn: ((ConnState) -> Unit)? = null
     var muted: Boolean = false
+    var volumeLevel: Int = 80
 
     fun applyMuted(m: Boolean) {
         muted = m
-        runCatching { player.setVolume(if (m) 0 else 100) }
+        runCatching { player.setVolume(if (m) 0 else volumeLevel) }
+    }
+
+    fun applyVolumeLevel(v: Int) {
+        volumeLevel = v.coerceIn(0, 100)
+        if (!muted) runCatching { player.setVolume(volumeLevel) }
     }
 
     fun reconnect() {
@@ -265,11 +286,18 @@ private class VlcHolder(context: Context) {
     fun play(uri: String, onConn: (ConnState) -> Unit) {
         lastUri = uri
         lastOnConn = onConn
+        var hasPlayed = false
         player.setEventListener { event ->
             when (event.type) {
-                MediaPlayer.Event.Playing -> onConn(ConnState.OK)
-                MediaPlayer.Event.Opening, MediaPlayer.Event.Buffering -> onConn(ConnState.CONNECTING)
-                MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> onConn(ConnState.LOST)
+                MediaPlayer.Event.Playing -> { hasPlayed = true; onConn(ConnState.OK) }
+                // O VLC continua mandando Opening/Buffering com o video ja rodando;
+                // depois do primeiro Playing, isso nao volta para "Conectando"
+                MediaPlayer.Event.Opening, MediaPlayer.Event.Buffering ->
+                    if (!hasPlayed) onConn(ConnState.CONNECTING)
+                MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> {
+                    hasPlayed = false
+                    onConn(ConnState.LOST)
+                }
             }
         }
         val media = Media(libVlc, android.net.Uri.parse(uri))
@@ -278,7 +306,7 @@ private class VlcHolder(context: Context) {
         player.media = media
         media.release()
         player.play()
-        runCatching { player.setVolume(if (muted) 0 else 100) }
+        runCatching { player.setVolume(if (muted) 0 else volumeLevel) }
     }
 
     fun attach(layout: VLCVideoLayout) {
@@ -326,6 +354,13 @@ private class FrameMonitor(context: Context) {
         runCatching { player.vlcVout.detachViews() }
         view = null
         prev = null
+    }
+
+    /** Foto do quadro atual (cópia), para usar de fundo ao montar o quadro do berço. */
+    fun snapshot(): Bitmap? = try {
+        view?.bitmap?.copy(Bitmap.Config.ARGB_8888, false)
+    } catch (e: Exception) {
+        null
     }
 
     /** Diferença média (0..1) entre o quadro atual e o anterior, só dentro do quadro do berço. */
@@ -408,14 +443,15 @@ private fun Tile(label: String, modifier: Modifier = Modifier, primary: Boolean 
 private fun IconTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(46.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 1.dp, vertical = 4.dp),
         colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
         else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
-            Text(label, fontSize = 8.sp)
+            Icon(icon, contentDescription = label, modifier = Modifier.size(19.dp))
+            Text(label, fontSize = 8.sp, maxLines = 1)
         }
     }
 }
@@ -455,6 +491,27 @@ private fun batteryPct(context: Context): Int {
     return if (level >= 0 && scale > 0) level * 100 / scale else -1
 }
 
+
+@Composable
+private fun ZoomHoldButton(label: String, z: Float, ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    Box(
+        modifier = modifier.height(44.dp).width(54.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+            .pointerInput(ptz, z) {
+                detectTapGestures(onPress = {
+                    if (ptz == null) {
+                        onStatus("Configure a câmera para dar zoom (ONVIF)")
+                    } else {
+                        scope.launch { runCatching { ptz.zoom(z) }.onFailure { onStatus("Zoom falhou: ${it.message}") } }
+                        tryAwaitRelease()
+                        scope.launch { ptz.stop() }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+}
 
 @Composable
 private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier, onMove: () -> Unit = {}) {
@@ -521,11 +578,12 @@ private fun BabaApp() {
     var status by remember { mutableStateOf("Pronto") }
     var menuOpen by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
-    var brightness by remember { mutableFloatStateOf(0.7f) }
+    var brightness by remember { mutableFloatStateOf(prefs.brightnessPref) }
     var brightOpen by remember { mutableStateOf(false) }
-    var fillMode by remember { mutableStateOf(false) }
+    var fillMode by remember { mutableStateOf(prefs.fillModePref) }
     var connState by remember { mutableStateOf(if (prefs.ip.isBlank()) ConnState.NO_CAMERA else ConnState.CONNECTING) }
     LaunchedEffect(brightness) {
+        prefs.brightnessPref = brightness
         (context as? android.app.Activity)?.let { act ->
             val attrs = act.window.attributes
             attrs.screenBrightness = brightness
@@ -538,6 +596,8 @@ private fun BabaApp() {
     var eventLog by remember { mutableStateOf(prefs.eventLog) }
     var silencedUntil by remember { mutableLongStateOf(0L) }
     var listenOn by remember { mutableStateOf(prefs.listenOn) }
+    var volume by remember { mutableIntStateOf(prefs.volumePref) }
+    var volOpen by remember { mutableStateOf(false) }
     var lastPtzMoveAt by remember { mutableLongStateOf(0L) }
     var bercouReturned by remember { mutableStateOf(false) }
     var reconnectAttempts by remember { mutableIntStateOf(0) }
@@ -587,7 +647,10 @@ private fun BabaApp() {
     }
 
     // Ouvir o quarto: aplica o mudo no player principal
-    LaunchedEffect(listenOn) { vlc.applyMuted(!listenOn) }
+    LaunchedEffect(listenOn, volume) {
+        vlc.applyVolumeLevel(volume)
+        vlc.applyMuted(!listenOn)
+    }
 
     // Retorno automático ao Berço: 30 s depois de soltar o joystick, se houver posição salva
     LaunchedEffect(Unit) {
@@ -732,25 +795,18 @@ private fun BabaApp() {
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Color(0xF0141B23)).padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen }
+                        // Uma linha so com tudo; tocar fora do menu fecha (sem botao Fechar)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen; volOpen = false }
                             IconTile(if (listenOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (listenOn) "Ouvir" else "Mudo", Modifier.weight(1f)) {
-                                listenOn = !listenOn; prefs.listenOn = listenOn
+                                volOpen = !volOpen; brightOpen = false
                             }
-                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode }
+                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode; prefs.fillModePref = fillMode }
                             IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             IconTile(Icons.Filled.Place, "Posições", Modifier.weight(1f)) { menuOpen = false; screen = Screen.POSICOES }
                             IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
                             IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
                             IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IconTile(Icons.Filled.Close, "Fechar", Modifier.weight(1f)) { menuOpen = false }
-                            Spacer(Modifier.weight(3f))
                         }
                         if (brightOpen) {
                             Spacer(Modifier.height(10.dp))
@@ -758,6 +814,22 @@ private fun BabaApp() {
                                 Icon(Icons.Filled.Brightness6, contentDescription = "Brilho", modifier = Modifier.size(20.dp))
                                 Slider(brightness, { brightness = it }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
                                 Text("${(brightness * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (volOpen) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(if (listenOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, contentDescription = "Volume", modifier = Modifier.size(20.dp))
+                                Slider(
+                                    volume.toFloat(),
+                                    { volume = it.roundToInt(); prefs.volumePref = volume },
+                                    valueRange = 0f..100f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text("$volume%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedButton(onClick = { listenOn = !listenOn; prefs.listenOn = listenOn }) {
+                                    Text(if (listenOn) "Silenciar" else "Ouvir")
+                                }
                             }
                         }
                     }
@@ -882,16 +954,62 @@ private fun BabaApp() {
             var mt by remember { mutableFloatStateOf(prefs.maskT) }
             var mr by remember { mutableFloatStateOf(prefs.maskR) }
             var mb by remember { mutableFloatStateOf(prefs.maskB) }
+            var frozen by remember { mutableStateOf<Bitmap?>(null) }
+            var capturing by remember { mutableStateOf(true) }
+            var fotoMsg by remember { mutableStateOf("Pegando a foto da câmera…") }
+            val fotoUri = remember(ip, user, pass) {
+                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/stream2"
+            }
+            // Congela uma foto da camera para posicionar as pontas sem a imagem mexendo
+            LaunchedEffect(capturing) {
+                if (capturing && ip.isNotBlank()) {
+                    fotoMsg = "Pegando a foto da câmera…"
+                    var got = false
+                    repeat(25) {
+                        delay(400)
+                        val bmp = monitor.snapshot()
+                        if (bmp != null) {
+                            frozen = bmp
+                            capturing = false
+                            got = true
+                            fotoMsg = "Foto da câmera congelada — arraste cada ponta até cercar o berço"
+                            return@repeat
+                        }
+                    }
+                    if (!got) fotoMsg = "Não consegui pegar a foto agora. Confira a câmera e toque em Nova foto."
+                }
+            }
+            DisposableEffect(Unit) { onDispose { monitor.stop() } }
             Column(Modifier.fillMaxSize().padding(14.dp)) {
                 BackTitle("4 · Quadro do Berço — arraste cada ponta") { screen = Screen.VIGIA }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Cada canto se move sozinho, igual ao app da câmera: arraste uma ponta para mudar só ela. Arrastar no meio move o quadro inteiro. É dentro deste quadro que a vigia percebe movimento.",
+                    "Este quadro é a ZONA vigiada: a vigia só percebe movimento dentro dele. Ao fundo vai uma foto congelada da câmera, só para você saber onde o berço está. Cada canto se move sozinho: arraste uma ponta para mudar só ela; arrastar no meio move o quadro inteiro.",
                     fontSize = 12.sp, color = Color(0xFF9AA7B4)
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(fotoMsg, fontSize = 12.sp, color = Color(0xFFE0A63C))
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VideoBox(vlc, ip, user, pass, "stream2", Modifier.fillMaxSize())
+                    val foto = frozen
+                    if (foto != null && !capturing) {
+                        Image(
+                            foto.asImageBitmap(),
+                            contentDescription = "Foto da câmera",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds
+                        )
+                    } else if (ip.isNotBlank()) {
+                        AndroidView(
+                            factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, fotoUri) } },
+                            onRelease = { monitor.stop() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
+                            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
+                        }
+                    }
                     MascaraEditor(
                         ml, mt, mr, mb,
                         onCorner = { idx, dx, dy ->
@@ -915,6 +1033,8 @@ private fun BabaApp() {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { ml = 0f; mt = 0f; mr = 1f; mb = 1f }) { Text("Tela toda") }
+                    OutlinedButton(onClick = { capturing = true }) { Text("Nova foto") }
                     OutlinedButton(onClick = { ml = 0.36f; mt = 0.42f; mr = 0.74f; mb = 0.80f }) { Text("Começar de novo") }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { prefs.maskL = ml; prefs.maskT = mt; prefs.maskR = mr; prefs.maskB = mb; screen = Screen.VIGIA }) { Text("Salvar quadro") }
@@ -923,61 +1043,98 @@ private fun BabaApp() {
         }
 
         Screen.POSICOES -> {
-            var tokens by remember { mutableStateOf(listOf(prefs.ptzToken1, prefs.ptzToken2, prefs.ptzToken3)) }
-            val names = listOf("Berço", "Porta", "Trocador")
+            var tokens by remember { mutableStateOf(listOf(prefs.ptzToken1, prefs.ptzToken2, prefs.ptzToken3, prefs.ptzToken4)) }
+            val names = listOf("Berço", "Porta", "Trocador", "Visão completa")
+            val previewUri = remember(ip, user, pass, liveStream) {
+                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$liveStream"
+            }
+            DisposableEffect(Unit) { onDispose { monitor.stop() } }
             Column(Modifier.fillMaxSize().padding(14.dp)) {
                 BackTitle("Posições da câmera") { screen = Screen.LIVE }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "1) Mova a câmera com o joystick (e o zoom +/−) olhando a imagem. 2) Na posição desejada, toque em Salvar aqui — guarda direção e zoom juntos. 3) Depois é só tocar em Ir que a câmera vai direto para lá.",
+                    fontSize = 11.sp, color = Color(0xFF9AA7B4)
+                )
                 Spacer(Modifier.height(6.dp))
-                VideoBox(vlc, ip, user, pass, liveStream, Modifier.fillMaxWidth().weight(1f), showMask = true,
-                    maskL = prefs.maskL, maskT = prefs.maskT, maskR = prefs.maskR, maskB = prefs.maskB)
-                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    if (ip.isNotBlank()) {
+                        AndroidView(
+                            factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, previewUri) } },
+                            onRelease = { monitor.stop() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
+                            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
+                        }
+                    }
+                    MaskOverlay(Modifier.fillMaxSize(), false, prefs.maskL, prefs.maskT, prefs.maskR, prefs.maskB)
+                    DragJoystick(
+                        ptz, { status = it },
+                        Modifier.align(Alignment.BottomStart).padding(10.dp),
+                        onMove = { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = false }
+                    )
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ZoomHoldButton("−", -0.4f, ptz, { status = it })
+                        ZoomHoldButton("+", 0.4f, ptz, { status = it })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 names.forEachIndexed { idx, name ->
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text(if (tokens[idx].isBlank()) "não salva" else "salva", fontSize = 12.sp, color = Color(0xFF9AA7B4))
-                        Button(onClick = {
-                            if (ptz == null) { status = "Configure a câmera primeiro"; return@Button }
-                            scope.launch {
-                                val token = tokens[idx].ifBlank {
-                                    runCatching { ptz.getPresets()[name] }.getOrNull().orEmpty()
-                                }
-                                if (token.isBlank()) {
-                                    status = "Posição $name ainda não foi salva"
-                                } else {
-                                    runCatching { ptz.gotoPreset(token) }
-                                        .onSuccess { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = name == "Berço"; status = "Câmera indo para $name" }
-                                        .onFailure { status = "Ir para $name falhou: ${it.message}" }
-                                }
-                            }
-                        }) { Text("Ir") }
-                        OutlinedButton(onClick = {
-                            if (ptz == null) { status = "Configure a câmera primeiro"; return@OutlinedButton }
-                            status = "Salvando a vista atual como $name…"
-                            scope.launch {
-                                runCatching { ptz.setPreset(name) }
-                                    .onSuccess { token ->
-                                        val nt = tokens.toMutableList(); nt[idx] = token; tokens = nt
-                                        when (idx) {
-                                            0 -> prefs.ptzToken1 = token
-                                            1 -> prefs.ptzToken2 = token
-                                            else -> prefs.ptzToken3 = token
-                                        }
-                                        status = "Posição $name salva nesta vista"
+                        Button(
+                            onClick = {
+                                if (ptz == null) { status = "Configure a câmera primeiro"; return@Button }
+                                scope.launch {
+                                    val token = tokens[idx].ifBlank {
+                                        runCatching { ptz.getPresets()[name] }.getOrNull().orEmpty()
                                     }
-                                    .onFailure { status = "Salvar $name falhou: ${it.message}" }
-                            }
-                        }) { Text("Salvar aqui") }
+                                    if (token.isBlank()) {
+                                        status = "Posição $name ainda não foi salva — posicione a câmera e toque em Salvar aqui"
+                                    } else {
+                                        runCatching { ptz.gotoPreset(token) }
+                                            .onSuccess { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = name == "Berço"; status = "Câmera indo para $name" }
+                                            .onFailure { status = "Ir para $name falhou: ${it.message}" }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.height(40.dp)
+                        ) { Text("Ir") }
+                        OutlinedButton(
+                            onClick = {
+                                if (ptz == null) { status = "Configure a câmera primeiro"; return@OutlinedButton }
+                                status = "Salvando a vista atual como $name…"
+                                scope.launch {
+                                    runCatching { ptz.setPreset(name) }
+                                        .onSuccess { token ->
+                                            val nt = tokens.toMutableList(); nt[idx] = token; tokens = nt
+                                            when (idx) {
+                                                0 -> prefs.ptzToken1 = token
+                                                1 -> prefs.ptzToken2 = token
+                                                2 -> prefs.ptzToken3 = token
+                                                else -> prefs.ptzToken4 = token
+                                            }
+                                            status = "Posição $name salva nesta vista (com o zoom atual)"
+                                        }
+                                        .onFailure { status = "Salvar $name falhou: ${it.message}" }
+                                }
+                            },
+                            modifier = Modifier.height(40.dp)
+                        ) { Text("Salvar aqui") }
                     }
                 }
-                Text(status, Modifier.padding(top = 6.dp), fontSize = 13.sp, color = Color(0xFFE0A63C))
-                Text(
-                    "Para salvar: mova a câmera com o joystick no Ao Vivo até a vista desejada, volte aqui e toque em Salvar aqui. Com o Berço salvo, a câmera volta sozinha para ele 30 s depois de você mexer no joystick.",
-                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
-                )
+                Text(status, Modifier.padding(top = 4.dp), fontSize = 12.sp, color = Color(0xFFE0A63C))
+                Text("Visão completa: salve a vista mais aberta do quarto (zoom todo afastado) para usar sem ficar em uma área só.", fontSize = 11.sp, color = Color(0xFF9AA7B4))
             }
         }
 

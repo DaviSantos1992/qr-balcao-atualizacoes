@@ -2,6 +2,14 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 1.1.0 (28/12/2026)
+
+- **Menu em uma linha só:** os 8 botões lado a lado, sem o botão Fechar (tocar fora fecha) e sem cortar os nomes.
+- **Pílula Ao vivo corrigida:** o VLC manda "Buffering" mesmo com o vídeo rodando; depois que a imagem abre, a pílula fica em Ao vivo até cair de verdade.
+- **Quadro do berço com foto:** a tela 4 congela uma foto da câmera ao fundo (botão Nova foto) para posicionar as 4 pontas livres; botão **Tela toda** usa a imagem inteira como zona.
+- **Tudo lembrado ao reabrir:** brilho da tela, volume (novo controle deslizante no menu Ouvir) e modo Tela (Preencher/Ajustar) voltam como foram deixados.
+- **Posições editáveis na própria tela:** imagem ao vivo, joystick e zoom +/− sobre a imagem; **Salvar aqui** guarda direção + zoom. Nova 4ª posição **Visão completa**.
+
 ## Versão 1.0.0 (28/12/2026) — app original
 
 - **Sem nada de teste:** saíram o modo demonstração, os botões de simular e o botão Falar (que ainda não funcionava). Tudo o que aparece no app funciona; só ficou o teste de conexão com a câmera, que é padrão.

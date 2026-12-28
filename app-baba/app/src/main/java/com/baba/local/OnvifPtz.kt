@@ -83,6 +83,13 @@ class OnvifPtz(
         soap(ptzUrl!!, body)
     }
 
+    /** Zoom contínuo: z positivo aproxima, negativo afasta (enquanto segurar). */
+    suspend fun zoom(z: Float) {
+        ensureSession()
+        val body = """<tptz:ContinuousMove><tptz:ProfileToken>$profileToken</tptz:ProfileToken><tptz:Velocity><tt:PanTilt x="0" y="0"/><tt:Zoom x="$z"/></tptz:Velocity></tptz:ContinuousMove>"""
+        soap(ptzUrl!!, body)
+    }
+
     suspend fun stop() {
         runCatching {
             ensureSession()

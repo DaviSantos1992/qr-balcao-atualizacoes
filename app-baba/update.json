@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.0",
+  "versionCode": 8,
+  "versionName": "1.1.0",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Versão original: vigia real (movimento no quadro do berço e som/choro), reconexão automática, ouvir o quarto, posições salvas da câmera, quadro do berço com cantos livres e modo dedicado. Nada de modo de teste."
+  "notes": "Menu em uma linha, Ao vivo corrigido, foto da câmera no quadro do berço com pontas livres, brilho/volume/Tela lembrados ao reabrir, Posições com imagem, joystick e zoom, e Visão completa."
 }
