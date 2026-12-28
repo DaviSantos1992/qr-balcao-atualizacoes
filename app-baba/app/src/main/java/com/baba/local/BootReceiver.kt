@@ -14,5 +14,9 @@ class BootReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+        // Se a vigia em segundo plano estava ligada, ela volta junto
+        if (prefs.getBoolean("vigiaBg", false)) {
+            runCatching { VigiaService.start(context) }
+        }
     }
 }
