@@ -2,6 +2,24 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.6-teste (27/12/2026)
+
+- **Joystick na tela inicial:** bolinha flutuante no canto inferior esquerdo do Ao Vivo (onde ficava o selo). Arrastar gira a câmera na direção/força do arrasto; soltar para e a bolinha volta ao centro. O “Mover” saiu do menu.
+- **Modo Tela no menu:** alterna **Preencher** (tela cheia, sem faixas, corta um pouco em cima/embaixo) e **Ajustar** (imagem inteira, com faixas).
+
+## Versão 0.5-teste (27/12/2026)
+
+- **Menu só com ícones:** microfone (Falar), joystick (Mover), sol (Brilho), Zzz (Soneca), olho (Vigia), bateria, engrenagem (Ajustes) e X (Fechar), com mini legenda abaixo de cada ícone.
+- **Brilho funcional:** tocar no sol abre um controle deslizante que muda o brilho da tela do aparelho na hora.
+- **Seta de voltar** no canto superior esquerdo de todas as telas abertas (e no cabeçalho do menu).
+- **Topo sem faixa:** somem a barra escura atrás dos textos; nome da câmera à esquerda, relógio/bateria à direita e a pílula **● Ao vivo** flutuante no centro, como no app da câmera.
+
+## Versão 0.4-teste (27/12/2026)
+
+- **Correção do fechamento ao trocar de tela:** o player VLC virou uma peça única do app — ao navegar para Vigia/Bateria/Ajustes ele só desconecta da superfície e para, sem ser destruído/recriado (era isso que fechava o app).
+- **Toque no vídeo (Ao Vivo):** um toque esconde a barra superior, o selo "AO VIVO" e o botão de menu; outro toque traz de volta. Com o menu aberto, o toque fecha o menu.
+- Canal de atualização migrado para a branch `main` (a v0.3 ainda lê a branch antiga, que recebeu o `update.json` da v0.4 apontando para esta versão).
+
 ## Versão 0.3-teste (27/12/2026)
 
 - **Player trocado para o motor VLC (LibVLC):** o player anterior (ExoPlayer) ficava com tela preta nesta câmera mesmo por TCP; o VLC foi o que funcionou no teste manual. RTSP por TCP, `network-caching=250` para atraso baixo.

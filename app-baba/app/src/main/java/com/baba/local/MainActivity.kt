@@ -39,7 +39,21 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ControlCamera
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -215,8 +230,46 @@ private fun MaskOverlay(modifier: Modifier = Modifier, alert: Boolean = false,
     }
 }
 
+/**
+ * Player VLC único do app inteiro. Ele nunca é destruído ao trocar de tela:
+ * só desconecta da superfície e para. Destruir/recriar o player nativo a
+ * cada navegação derrubava o app (fechava ao abrir Vigia/Bateria/Ajustes).
+ */
+private class VlcHolder(context: Context) {
+    private val libVlc = LibVLC(
+        context,
+        arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0")
+    )
+    val player: MediaPlayer = MediaPlayer(libVlc)
+
+    fun play(uri: String, onStatus: (String) -> Unit) {
+        player.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
+                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
+                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
+            }
+        }
+        val media = Media(libVlc, android.net.Uri.parse(uri))
+        media.addOption(":rtsp-tcp")
+        media.addOption(":network-caching=250")
+        player.media = media
+        media.release()
+        player.play()
+    }
+
+    fun attach(layout: VLCVideoLayout) {
+        runCatching { player.attachViews(layout, null, false, false) }
+    }
+
+    fun detachAndStop() {
+        runCatching { player.detachViews() }
+        runCatching { player.stop() }
+    }
+}
+
 @Composable
-private fun VideoBox(ip: String, user: String, pass: String, stream: String, demo: Boolean,
+private fun VideoBox(vlc: VlcHolder, ip: String, user: String, pass: String, stream: String, demo: Boolean,
                      modifier: Modifier = Modifier, showMask: Boolean = false, alert: Boolean = false,
                      maskCx: Float = 0.55f, maskCy: Float = 0.62f, maskW: Float = 0.38f, maskH: Float = 0.36f,
                      onStatus: (String) -> Unit = {}) {
@@ -224,48 +277,20 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
         DemoNursery(modifier, showMask, alert, maskCx, maskCy, maskW, maskH)
         return
     }
-    val context = LocalContext.current
-    // Motor VLC (o mesmo do app VLC, que funcionou nesta camera):
-    // RTSP por TCP e pouca espera de rede para manter o atraso baixo.
-    val libVlc = remember {
-        LibVLC(context, arrayListOf("--rtsp-tcp", "--network-caching=250", "--clock-jitter=0", "--clock-synchro=0"))
-    }
-    val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
-    DisposableEffect(ip, user, pass, stream) {
+    LaunchedEffect(ip, user, pass, stream) {
         onStatus("Conectando em rtsp://$ip:554/$stream …")
-        val listener = MediaPlayer.EventListener { event ->
-            when (event.type) {
-                MediaPlayer.Event.Playing -> onStatus("Vídeo conectado")
-                MediaPlayer.Event.EncounteredError -> onStatus("Erro no vídeo — confira IP, usuário e senha da câmera")
-                MediaPlayer.Event.EndReached -> onStatus("Vídeo encerrado pela câmera — reconectando ao reabrir")
-            }
-        }
-        mediaPlayer.setEventListener(listener)
         val uri = "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$stream"
-        val media = Media(libVlc, android.net.Uri.parse(uri))
-        media.addOption(":rtsp-tcp")
-        media.addOption(":network-caching=250")
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
-        onDispose {
-            mediaPlayer.setEventListener(null)
-            mediaPlayer.stop()
-        }
+        vlc.play(uri, onStatus)
     }
     DisposableEffect(Unit) {
-        onDispose {
-            mediaPlayer.release()
-            libVlc.release()
-        }
+        onDispose { vlc.detachAndStop() }
     }
     Box(modifier = modifier) {
         AndroidView(
             factory = { ctx ->
-                VLCVideoLayout(ctx).also { layout ->
-                    mediaPlayer.attachViews(layout, null, false, false)
-                }
+                VLCVideoLayout(ctx).also { layout -> vlc.attach(layout) }
             },
+            onRelease = { vlc.detachAndStop() },
             modifier = Modifier.fillMaxSize()
         )
         if (showMask) {
@@ -283,6 +308,30 @@ private fun Tile(label: String, modifier: Modifier = Modifier, primary: Boolean 
         colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
         else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
     ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(58.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3646), contentColor = Color.White)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+            Text(label, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun BackTitle(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
 }
 
 @Composable
@@ -312,6 +361,59 @@ private fun batteryPct(context: Context): Int {
     return if (level >= 0 && scale > 0) level * 100 / scale else -1
 }
 
+
+@Composable
+private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier = modifier.size(108.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .pointerInput(ptz) {
+                val maxR = size.width / 2f - 28.dp.toPx()
+                var lastSend = 0L
+                var lastQx = 99f
+                var lastQy = 99f
+                detectDragGestures(
+                    onDragEnd = { scope.launch { ptz?.stop() }; knob = Offset.Zero },
+                    onDragCancel = { scope.launch { ptz?.stop() }; knob = Offset.Zero },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        var nx = knob.x + amount.x
+                        var ny = knob.y + amount.y
+                        val len = kotlin.math.sqrt(nx * nx + ny * ny)
+                        if (len > maxR) { nx *= maxR / len; ny *= maxR / len }
+                        knob = Offset(nx, ny)
+                        val vx = (nx / maxR) * 0.7f
+                        val vy = (-ny / maxR) * 0.7f
+                        val qx = (vx * 4).roundToInt() / 4f
+                        val qy = (vy * 4).roundToInt() / 4f
+                        val now = System.currentTimeMillis()
+                        if (ptz != null && (qx != lastQx || qy != lastQy) && now - lastSend > 200) {
+                            lastSend = now; lastQx = qx; lastQy = qy
+                            if (kotlin.math.abs(qx) < 0.2f && kotlin.math.abs(qy) < 0.2f) {
+                                scope.launch { ptz.stop() }
+                            } else {
+                                scope.launch {
+                                    runCatching { ptz.move(qx, qy) }
+                                        .onFailure { onStatus("Mover falhou: ${it.message}") }
+                                }
+                            }
+                        }
+                        if (ptz == null) onStatus("Configure a câmera para mover (ONVIF)")
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.offset { IntOffset(knob.x.roundToInt(), knob.y.roundToInt()) }
+                .size(52.dp).clip(CircleShape).background(Color(0xFFC9D6E2))
+        )
+    }
+}
+
 @Composable
 private fun BabaApp() {
     val context = LocalContext.current
@@ -324,10 +426,22 @@ private fun BabaApp() {
     var liveStream by remember { mutableStateOf(prefs.liveStream) }
     var status by remember { mutableStateOf(if (demo) "Modo demonstração: testando as telas sem câmera" else "Pronto") }
     var menuOpen by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
+    var brightness by remember { mutableFloatStateOf(0.7f) }
+    var brightOpen by remember { mutableStateOf(false) }
+    var fillMode by remember { mutableStateOf(false) }
+    LaunchedEffect(brightness) {
+        (context as? android.app.Activity)?.let { act ->
+            val attrs = act.window.attributes
+            attrs.screenBrightness = brightness
+            act.window.attributes = attrs
+        }
+    }
     var ptzOpen by remember { mutableStateOf(false) }
     var motive by remember { mutableStateOf("Som (choro)") }
     var lastEvent by remember { mutableStateOf("nenhum evento ainda") }
     val scope = rememberCoroutineScope()
+    val vlc = remember { VlcHolder(context.applicationContext) }
 
     val ptz = remember(ip, user, pass, demo) {
         if (!demo && ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
@@ -402,27 +516,48 @@ private fun BabaApp() {
     when (screen) {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
-                VideoBox(ip, user, pass, liveStream, demo, Modifier.fillMaxSize(), onStatus = { status = it })
-                Row(
-                    Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (demo) Color(0xFFE0A63C) else GoodGreen))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (demo) "DEMONSTRAÇÃO · sem câmera" else "MC210 · Berço · ao vivo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · bateria ${batteryPct(context)}%", fontSize = 13.sp, color = Color(0xFF9AA7B4))
+                VideoBox(vlc, ip, user, pass, liveStream, demo,
+                    if (fillMode) Modifier.fillMaxSize().graphicsLayer { scaleX = 1.28f; scaleY = 1.28f }
+                    else Modifier.fillMaxSize(),
+                    onStatus = { status = it })
+                // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            if (menuOpen) menuOpen = false else chromeVisible = !chromeVisible
+                        })
+                    }
+                )
+                if (chromeVisible) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(if (demo) Color(0xFFE0A63C) else GoodGreen))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (demo) "DEMONSTRAÇÃO" else "MC210 · Berço", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center),
+                        shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.45f)
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(AlertRed))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ao vivo", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Text("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())} · ${batteryPct(context)}%", Modifier.align(Alignment.CenterEnd), fontSize = 12.sp, color = Color(0xFFD7E1EC))
                 }
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-                    shape = RoundedCornerShape(20.dp), color = Accent
-                ) { Text("AO VIVO · ${if (liveStream == "stream1") "2K" else "leve"}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { menuOpen = !menuOpen },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(54.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
                 ) { Text("☰", fontSize = 26.sp) }
+                }
+
+                if (chromeVisible && !menuOpen) {
+                    DragJoystick(ptz, { status = it }, Modifier.align(Alignment.BottomStart).padding(16.dp))
+                }
 
                 if (menuOpen) {
                     Column(
@@ -430,38 +565,31 @@ private fun BabaApp() {
                             .background(Color(0xF0141B23)).padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { menuOpen = false }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
                             Text("Opções", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
                             Text("toque no vídeo para fechar", fontSize = 11.sp, color = Color(0xFF9AA7B4))
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile("Falar (segurar)", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
-                            Tile("Mover", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
-                            Tile("Brilho", Modifier.weight(1f)) { status = "Brilho noturno: ajuste do Android por enquanto" }
-                            Tile("Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            IconTile(Icons.Filled.Mic, "Falar", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
+                            IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen }
+                            IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile("Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
-                            Tile("Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
-                            Tile("Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
-                            Tile("Fechar", Modifier.weight(1f)) { menuOpen = false }
+                            IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
+                            IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
+                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode; status = if (fillMode) "Tela: preencher (corta um pouco em cima/embaixo)" else "Tela: ajustar (imagem inteira, com faixas)" }
+                            IconTile(Icons.Filled.Close, "Fechar", Modifier.weight(1f)) { menuOpen = false }
                         }
-                        if (ptzOpen) {
+                        if (brightOpen) {
                             Spacer(Modifier.height(10.dp))
-                            Text("Mover a câmera (segurar = gira, soltar = para)", fontSize = 13.sp, color = Color(0xFF9AA7B4))
-                            Spacer(Modifier.height(6.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HoldPtzButton("↑", 0f, 0.5f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("↓", 0f, -0.5f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("←", -0.5f, 0f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("→", 0.5f, 0f, ptz, { status = it }, Modifier.weight(1f))
-                            }
-                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("Berço", "Quarto", "Porta").forEach { name ->
-                                    OutlinedButton(onClick = { status = "Posição $name: gravar na calibração com a câmera instalada" }, modifier = Modifier.weight(1f)) { Text(name) }
-                                }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Filled.Brightness6, contentDescription = "Brilho", modifier = Modifier.size(20.dp))
+                                Slider(brightness, { brightness = it }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
+                                Text("${(brightness * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         if (status.isNotBlank()) {
@@ -476,7 +604,7 @@ private fun BabaApp() {
         Screen.CAMERA -> {
             var testResult by remember { mutableStateOf("") }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("2 · Configurar Câmera — Mercusys MC210", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("2 · Configurar Câmera — Mercusys MC210") { screen = Screen.LIVE }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = true, onClick = {}, label = { Text("1 · Procurar") })
@@ -539,7 +667,7 @@ private fun BabaApp() {
             var motionSens by remember { mutableFloatStateOf(prefs.motionSens.toFloat()) }
             var onTime by remember { mutableIntStateOf(prefs.onTimeSec) }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("3 · Vigia — quando a tela acende e apaga", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("3 · Vigia — quando a tela acende e apaga") { screen = Screen.LIVE }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
@@ -582,10 +710,10 @@ private fun BabaApp() {
             var mw by remember { mutableFloatStateOf(prefs.maskW) }
             var mh by remember { mutableFloatStateOf(prefs.maskH) }
             Column(Modifier.fillMaxSize().padding(14.dp)) {
-                Text("4 · Máscara do Berço — arraste o retângulo", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                BackTitle("4 · Máscara do Berço — arraste o retângulo") { screen = Screen.VIGIA }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VideoBox(ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
+                    VideoBox(vlc, ip, user, pass, "stream2", demo, Modifier.fillMaxSize())
                     BoxWithMask(cx, cy, mw, mh) { dx, dy -> cx = (cx + dx).coerceIn(0.15f, 0.9f); cy = (cy + dy).coerceIn(0.2f, 0.85f) }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -606,7 +734,7 @@ private fun BabaApp() {
             var high by remember { mutableIntStateOf(prefs.highLim) }
             LaunchedEffect(Unit) { while (true) { pct = batteryPct(context); delay(5000) } }
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("5 · Bateria e Tomada — A22 + Tomada Kian", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("5 · Bateria e Tomada — A22 + Tomada Kian") { screen = Screen.LIVE }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) { Text(if (pct >= 0) "$pct%" else "--", fontSize = 44.sp, fontWeight = FontWeight.Bold); Text("Bateria do A22 agora (real)", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
@@ -632,7 +760,7 @@ private fun BabaApp() {
 
         Screen.AJUSTES -> {
             Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                Text("6 · Ajustes e Diagnóstico", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                BackTitle("6 · Ajustes e Diagnóstico") { screen = Screen.LIVE }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
@@ -702,7 +830,7 @@ private fun BabaApp() {
                     Spacer(Modifier.weight(1f))
                     Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), color = Color.White, fontWeight = FontWeight.Bold)
                 }
-                VideoBox(ip, user, pass, liveStream, demo, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
+                VideoBox(vlc, ip, user, pass, liveStream, demo, Modifier.fillMaxWidth().weight(1f), showMask = true, alert = true,
                     maskCx = prefs.maskCx, maskCy = prefs.maskCy, maskW = prefs.maskW, maskH = prefs.maskH)
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tile("Ouvir agora", Modifier.weight(1f), primary = true) { screen = Screen.LIVE }

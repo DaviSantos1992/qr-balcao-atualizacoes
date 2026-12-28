@@ -1,6 +1,6 @@
 {
-  "versionCode": 3,
-  "versionName": "0.3-teste",
-  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/plano-baba-eletronica-0704/app-baba/releases/baba-local.apk",
-  "notes": "Vídeo com motor VLC (igual ao app VLC que funcionou), tela cheia sem a barra do Android e botões menores e legíveis."
+  "versionCode": 6,
+  "versionName": "0.6-teste",
+  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
+  "notes": "Joystick para mover a câmera direto na tela inicial, modo Tela (preencher/ajustar) e o menu só com ícones."
 }
