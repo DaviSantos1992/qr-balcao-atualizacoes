@@ -56,8 +56,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
@@ -113,7 +115,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class Screen { LIVE, CAMERA, VIGIA, MASCARA, BATERIA, AJUSTES, REPOUSO, ALERTA, POSICOES, POSICAO_EDIT, RELATORIO }
+private enum class Screen { LIVE, CAMERA, VIGIA, AJUSTES, REPOUSO, ALERTA, POSICOES, POSICAO_EDIT, RELATORIO, BEBE }
 private enum class ConnState { CONNECTING, OK, LOST, NO_CAMERA }
 
 private class Prefs(context: Context) {
@@ -197,6 +199,52 @@ private class Prefs(context: Context) {
     var ptzToken4: String
         get() = p.getString("ptzToken4", "") ?: ""
         set(v) = p.edit().putString("ptzToken4", v).apply()
+    /** Quadro (zona) de cada posição. A do Berço (0) também é a zona da vigia. */
+    fun posMask(idx: Int): List<Float> = listOf(
+        p.getFloat("pm${idx}L", maskL),
+        p.getFloat("pm${idx}T", maskT),
+        p.getFloat("pm${idx}R", maskR),
+        p.getFloat("pm${idx}B", maskB)
+    )
+
+    fun posMaskSet(idx: Int): Boolean = p.getBoolean("pm${idx}Set", idx == 0)
+
+    fun savePosMask(idx: Int, l: Float, top: Float, r: Float, b: Float) {
+        p.edit()
+            .putFloat("pm${idx}L", l).putFloat("pm${idx}T", top)
+            .putFloat("pm${idx}R", r).putFloat("pm${idx}B", b)
+            .putBoolean("pm${idx}Set", true)
+            .apply()
+        if (idx == 0) {
+            maskL = l; maskT = top; maskR = r; maskB = b
+        }
+    }
+
+    /** Posições/áreas: nomes editáveis e quantidade livre. Migra as 4 originais. */
+    fun loadPositions(): MutableList<PosItem> {
+        val raw = p.getString("posNames", "") ?: ""
+        if (raw.isBlank()) {
+            val defaults = listOf("Berço", "Porta", "Trocador", "Visão completa")
+            return defaults.mapIndexed { idx, name ->
+                PosItem(name, p.getString("ptzToken${idx + 1}", "") ?: "")
+            }.toMutableList()
+        }
+        return raw.split("\n").filter { it.isNotBlank() }.mapIndexed { idx, name ->
+            PosItem(name, p.getString("posToken$idx", "") ?: "")
+        }.toMutableList()
+    }
+
+    fun savePositions(list: List<PosItem>) {
+        val e = p.edit()
+        e.putString("posNames", list.joinToString("\n") { it.name })
+        list.forEachIndexed { idx, item -> e.putString("posToken$idx", item.token) }
+        e.apply()
+    }
+
+    var activePosPref: Int
+        get() = p.getInt("activePos", -1)
+        set(v) = p.edit().putInt("activePos", v).apply()
+
     var eventLog: String
         get() = p.getString("eventLog", "") ?: ""
         set(v) = p.edit().putString("eventLog", v).apply()
@@ -210,6 +258,8 @@ private class Prefs(context: Context) {
 }
 
 private data class HistEvent(val ts: Long, val kind: String)
+
+private data class PosItem(val name: String, val token: String)
 
 private data class Awakening(val start: Long, val end: Long, val kinds: Set<String>, val count: Int)
 
@@ -719,6 +769,13 @@ private fun BabaApp() {
     }
     var ptzOpen by remember { mutableStateOf(false) }
     var editingPos by remember { mutableIntStateOf(0) }
+    var activePos by remember { mutableIntStateOf(prefs.activePosPref) }
+    var positions by remember { mutableStateOf<List<PosItem>>(prefs.loadPositions()) }
+
+    fun persistPositions(list: List<PosItem>) {
+        positions = list
+        prefs.savePositions(list)
+    }
     var dispZoom by remember { mutableFloatStateOf(1f) }
     var dispPanX by remember { mutableFloatStateOf(0f) }
     var dispPanY by remember { mutableFloatStateOf(0f) }
@@ -837,7 +894,10 @@ private fun BabaApp() {
                 System.currentTimeMillis() - lastPtzMoveAt > 30_000
             ) {
                 bercouReturned = true
-                scope.launch { runCatching { ptz?.gotoPreset(token) } }
+                scope.launch {
+                    runCatching { ptz?.gotoPreset(token) }
+                        .onSuccess { activePos = 0; prefs.activePosPref = 0 }
+                }
             }
         }
     }
@@ -905,13 +965,28 @@ private fun BabaApp() {
     when (screen) {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
+                val cropMask = if (activePos in 0..3 && prefs.posMaskSet(activePos)) prefs.posMask(activePos) else null
                 VideoBox(vlc, ip, user, pass, liveStream,
                     Modifier.fillMaxSize().graphicsLayer {
                         val base = if (fillMode) 1.28f else 1f
-                        scaleX = base * dispZoom
-                        scaleY = base * dispZoom
-                        translationX = dispPanX
-                        translationY = dispPanY
+                        var sx = base * dispZoom
+                        var sy = base * dispZoom
+                        var tx = dispPanX
+                        var ty = dispPanY
+                        if (cropMask != null) {
+                            val csx = 1f / (cropMask[2] - cropMask[0])
+                            val csy = 1f / (cropMask[3] - cropMask[1])
+                            val ccx = (cropMask[0] + cropMask[2]) / 2f
+                            val ccy = (cropMask[1] + cropMask[3]) / 2f
+                            tx += (0.5f - ccx) * csx * size.width
+                            ty += (0.5f - ccy) * csy * size.height
+                            sx *= csx
+                            sy *= csy
+                        }
+                        scaleX = sx
+                        scaleY = sy
+                        translationX = tx
+                        translationY = ty
                     },
                     onConn = { connState = it })
                 // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas.
@@ -943,6 +1018,19 @@ private fun BabaApp() {
                             }
                         }
                 )
+                if (cropMask != null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 46.dp),
+                        shape = RoundedCornerShape(14.dp), color = Color.Black.copy(alpha = 0.5f)
+                    ) {
+                        Text(
+                            "Mostrando área: ${positions.getOrNull(activePos)?.name ?: "Área"} — toque aqui para ver tudo",
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                .pointerInput(Unit) { detectTapGestures(onTap = { activePos = -1; prefs.activePosPref = -1 }) },
+                            fontSize = 11.sp, color = Color(0xFF7FD4E6)
+                        )
+                    }
+                }
                 if (dispZoom > 1.05f) {
                     Surface(
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 46.dp),
@@ -1025,7 +1113,7 @@ private fun BabaApp() {
                             IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
                             IconTile(Icons.Filled.Place, "Posições", Modifier.weight(1f)) { menuOpen = false; screen = Screen.POSICOES }
                             IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
-                            IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
+                            IconTile(Icons.Filled.ChildCare, babyName, Modifier.weight(1f)) { menuOpen = false; screen = Screen.BEBE }
                             IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
                         }
                         if (brightOpen) {
@@ -1142,7 +1230,10 @@ private fun BabaApp() {
                         }
                         Text("Sensibilidade: ${motionSens.roundToInt()}", fontSize = 13.sp, color = Color(0xFF9AA7B4))
                         Slider(motionSens, { motionSens = it; prefs.motionSens = it.roundToInt() }, valueRange = 0f..100f)
-                        OutlinedButton(onClick = { screen = Screen.MASCARA }) { Text("Ajustar quadro do berço") }
+                        Text(
+                            "O quadro do berço (zona vigiada) é ajustado em Posições → Editar, sobre a imagem da câmera.",
+                            fontSize = 12.sp, color = Color(0xFF9AA7B4)
+                        )
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = { screen = Screen.RELATORIO }) { Text("Como foi a noite (relatório)") }
                     }
@@ -1171,162 +1262,116 @@ private fun BabaApp() {
             }
         }
 
-        Screen.MASCARA -> {
-            var ml by remember { mutableFloatStateOf(prefs.maskL) }
-            var mt by remember { mutableFloatStateOf(prefs.maskT) }
-            var mr by remember { mutableFloatStateOf(prefs.maskR) }
-            var mb by remember { mutableFloatStateOf(prefs.maskB) }
-            var frozen by remember { mutableStateOf<Bitmap?>(null) }
-            var capturing by remember { mutableStateOf(true) }
-            var fotoMsg by remember { mutableStateOf("Pegando a foto da câmera…") }
-            val fotoUri = remember(ip, user, pass) {
-                "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/stream2"
-            }
-            // Congela uma foto da camera para posicionar as pontas sem a imagem mexendo
-            LaunchedEffect(capturing) {
-                if (capturing && ip.isNotBlank()) {
-                    fotoMsg = "Pegando a foto da câmera…"
-                    var got = false
-                    repeat(25) {
-                        delay(400)
-                        val bmp = monitor.snapshot()
-                        if (bmp != null) {
-                            frozen = bmp
-                            capturing = false
-                            got = true
-                            fotoMsg = "Foto da câmera congelada — arraste cada ponta até cercar o berço"
-                            return@repeat
-                        }
-                    }
-                    if (!got) fotoMsg = "Não consegui pegar a foto agora. Confira a câmera e toque em Nova foto."
-                }
-            }
-            DisposableEffect(Unit) { onDispose { monitor.stop() } }
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
-                BackTitle("4 · Quadro do Berço — arraste cada ponta") { screen = Screen.VIGIA }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Este quadro é a ZONA vigiada: a vigia só percebe movimento dentro dele. Ao fundo vai uma foto congelada da câmera, só para você saber onde o berço está. Cada canto se move sozinho: arraste uma ponta para mudar só ela; arrastar no meio move o quadro inteiro.",
-                    fontSize = 12.sp, color = Color(0xFF9AA7B4)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(fotoMsg, fontSize = 12.sp, color = Color(0xFFE0A63C))
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    val foto = frozen
-                    if (foto != null && !capturing) {
-                        Image(
-                            foto.asImageBitmap(),
-                            contentDescription = "Foto da câmera",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds
-                        )
-                    } else if (ip.isNotBlank()) {
-                        AndroidView(
-                            factory = { ctx -> TextureView(ctx).also { tv -> monitor.start(tv, fotoUri) } },
-                            onRelease = { monitor.stop() },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(Modifier.fillMaxSize().background(Color(0xFF141B23)), contentAlignment = Alignment.Center) {
-                            Text("Nenhuma câmera configurada", color = Color(0xFF9AA7B4))
-                        }
-                    }
-                    MascaraEditor(
-                        ml, mt, mr, mb,
-                        onCorner = { idx, dx, dy ->
-                            when (idx) {
-                                0 -> { ml = (ml + dx).coerceIn(0f, mr - 0.08f); mt = (mt + dy).coerceIn(0f, mb - 0.08f) }
-                                1 -> { mr = (mr + dx).coerceIn(ml + 0.08f, 1f); mt = (mt + dy).coerceIn(0f, mb - 0.08f) }
-                                2 -> { mr = (mr + dx).coerceIn(ml + 0.08f, 1f); mb = (mb + dy).coerceIn(mt + 0.08f, 1f) }
-                                3 -> { ml = (ml + dx).coerceIn(0f, mr - 0.08f); mb = (mb + dy).coerceIn(mt + 0.08f, 1f) }
-                            }
-                        },
-                        onMoveAll = { dx, dy ->
-                            val w = mr - ml
-                            val h = mb - mt
-                            ml = (ml + dx).coerceIn(0f, 1f - w)
-                            mt = (mt + dy).coerceIn(0f, 1f - h)
-                            mr = ml + w
-                            mb = mt + h
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { ml = 0f; mt = 0f; mr = 1f; mb = 1f }) { Text("Tela toda") }
-                    OutlinedButton(onClick = { capturing = true }) { Text("Nova foto") }
-                    OutlinedButton(onClick = { ml = 0.36f; mt = 0.42f; mr = 0.74f; mb = 0.80f }) { Text("Começar de novo") }
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = { prefs.maskL = ml; prefs.maskT = mt; prefs.maskR = mr; prefs.maskB = mb; screen = Screen.VIGIA }) { Text("Salvar quadro") }
-                }
-            }
-        }
-
         Screen.POSICOES -> {
-            var tokens by remember { mutableStateOf(listOf(prefs.ptzToken1, prefs.ptzToken2, prefs.ptzToken3, prefs.ptzToken4)) }
-            val names = listOf("Berço", "Porta", "Trocador", "Visão completa")
+            var renaming by remember { mutableIntStateOf(-1) }
+            var renameText by remember { mutableStateOf("") }
             Column(Modifier.fillMaxSize().padding(18.dp)) {
-                BackTitle("Posições da câmera") { screen = Screen.LIVE }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { BackTitle("Posições da câmera") { screen = Screen.LIVE } }
+                    IconButton(onClick = {
+                        val nova = PosItem("Nova área ${positions.size + 1}", "")
+                        val newIdx = positions.size
+                        persistPositions(positions + nova)
+                        editingPos = newIdx
+                        screen = Screen.POSICAO_EDIT
+                    }) {
+                        Icon(Icons.Filled.Add, contentDescription = "Adicionar área", modifier = Modifier.size(30.dp))
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Toque em Ir e a câmera vai direto para a posição. Para mudar uma posição, toque em Editar: a câmera abre em tela cheia para você posicionar e salvar.",
+                    "Toque em Ir e a câmera vai direto para a posição mostrando a área dela. Editar abre a câmera em tela cheia para posicionar e cercar a área; o lápis renomeia.",
                     fontSize = 12.sp, color = Color(0xFF9AA7B4)
                 )
-                Spacer(Modifier.height(14.dp))
-                names.forEachIndexed { idx, name ->
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { editingPos = 0; screen = Screen.POSICAO_EDIT },
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) { Text("Ajustar quadro do berço (zona da vigia)") }
+                Spacer(Modifier.height(8.dp))
+                positions.forEachIndexed { idx, item ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                        Text(if (tokens[idx].isBlank()) "não salva" else "salva", fontSize = 12.sp, color = Color(0xFF9AA7B4))
-                        Button(
-                            onClick = {
-                                if (ptz == null) { status = "Configure a câmera primeiro"; return@Button }
-                                scope.launch {
-                                    val token = tokens[idx].ifBlank {
-                                        runCatching { ptz.getPresets()[name] }.getOrNull().orEmpty()
+                        if (renaming == idx) {
+                            OutlinedTextField(
+                                renameText,
+                                { renameText = it },
+                                label = { Text("Nome da área") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            Button(onClick = {
+                                val nome = renameText.trim().ifBlank { item.name }
+                                persistPositions(positions.toMutableList().also { it[idx] = item.copy(name = nome) })
+                                renaming = -1
+                                status = "Área renomeada para $nome"
+                            }) { Text("OK") }
+                            OutlinedButton(onClick = { renaming = -1 }) { Text("X") }
+                        } else {
+                            Text(item.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                            IconButton(onClick = { renaming = idx; renameText = item.name }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Renomear", modifier = Modifier.size(19.dp))
+                            }
+                            Text(if (item.token.isBlank()) "não salva" else "salva", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                            Button(
+                                onClick = {
+                                    if (ptz == null) { status = "Configure a câmera primeiro"; return@Button }
+                                    scope.launch {
+                                        var token = item.token
+                                        if (token.isBlank()) {
+                                            token = runCatching { ptz.getPresets()[item.name] }.getOrNull().orEmpty()
+                                            if (token.isNotBlank()) {
+                                                persistPositions(positions.toMutableList().also { it[idx] = item.copy(token = token) })
+                                            }
+                                        }
+                                        if (token.isBlank()) {
+                                            status = "Posição ${item.name} ainda não foi salva — toque em Editar para criar"
+                                        } else {
+                                            runCatching { ptz.gotoPreset(token) }
+                                                .onSuccess {
+                                                    lastPtzMoveAt = System.currentTimeMillis()
+                                                    bercouReturned = idx == 0
+                                                    activePos = idx
+                                                    prefs.activePosPref = idx
+                                                    status = "Câmera indo para ${item.name}" + if (prefs.posMaskSet(idx)) " — o Ao Vivo mostra a área dela" else ""
+                                                }
+                                                .onFailure { status = "Ir para ${item.name} falhou: ${it.message}" }
+                                        }
                                     }
-                                    if (token.isBlank()) {
-                                        status = "Posição $name ainda não foi salva — toque em Editar para criar"
-                                    } else {
-                                        runCatching { ptz.gotoPreset(token) }
-                                            .onSuccess { lastPtzMoveAt = System.currentTimeMillis(); bercouReturned = name == "Berço"; status = "Câmera indo para $name" }
-                                            .onFailure { status = "Ir para $name falhou: ${it.message}" }
-                                    }
-                                }
-                            },
-                            modifier = Modifier.height(44.dp)
-                        ) { Text("Ir") }
-                        OutlinedButton(
-                            onClick = { editingPos = idx; screen = Screen.POSICAO_EDIT },
-                            modifier = Modifier.height(44.dp)
-                        ) { Text("Editar") }
+                                },
+                                modifier = Modifier.height(44.dp)
+                            ) { Text("Ir") }
+                            OutlinedButton(
+                                onClick = { editingPos = idx; screen = Screen.POSICAO_EDIT },
+                                modifier = Modifier.height(44.dp)
+                            ) { Text("Editar") }
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(status, fontSize = 13.sp, color = Color(0xFFE0A63C))
                 Text(
-                    "Visão completa: salve a vista mais aberta do quarto (zoom todo afastado) para usar sem ficar em uma área só. Com o Berço salvo, a câmera volta sozinha para ele 30 s depois de mexer no joystick.",
+                    "Toque no + (canto superior direito) para adicionar mais áreas. Com o Berço salvo, a câmera volta sozinha para ele 30 s depois de mexer no joystick.",
                     Modifier.padding(top = 6.dp), fontSize = 11.sp, color = Color(0xFF9AA7B4)
                 )
             }
         }
 
         Screen.POSICAO_EDIT -> {
-            val names = listOf("Berço", "Porta", "Trocador", "Visão completa")
-            val name = names.getOrElse(editingPos) { "Berço" }
+            val name = positions.getOrNull(editingPos)?.name ?: "Área"
             val editUri = remember(ip, user, pass, liveStream) {
                 "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$liveStream"
             }
             var editStatus by remember { mutableStateOf("Mova a câmera, arraste as pontas azuis e toque em Salvar") }
-            var eml by remember { mutableFloatStateOf(prefs.maskL) }
-            var emt by remember { mutableFloatStateOf(prefs.maskT) }
-            var emr by remember { mutableFloatStateOf(prefs.maskR) }
-            var emb by remember { mutableFloatStateOf(prefs.maskB) }
+            val posMaskInit = remember(editingPos) { prefs.posMask(editingPos) }
+            var eml by remember(editingPos) { mutableFloatStateOf(posMaskInit[0]) }
+            var emt by remember(editingPos) { mutableFloatStateOf(posMaskInit[1]) }
+            var emr by remember(editingPos) { mutableFloatStateOf(posMaskInit[2]) }
+            var emb by remember(editingPos) { mutableFloatStateOf(posMaskInit[3]) }
+            var showAreaOnly by remember(editingPos) { mutableStateOf(false) }
             var eZoom by remember { mutableFloatStateOf(1f) }
             var ePanX by remember { mutableFloatStateOf(0f) }
             var ePanY by remember { mutableFloatStateOf(0f) }
@@ -1337,10 +1382,19 @@ private fun BabaApp() {
                     Modifier.fillMaxSize()
                         .onSizeChanged { editSize = it }
                         .graphicsLayer {
-                            scaleX = eZoom
-                            scaleY = eZoom
-                            translationX = ePanX
-                            translationY = ePanY
+                            if (showAreaOnly) {
+                                val csx = 1f / (emr - eml)
+                                val csy = 1f / (emb - emt)
+                                scaleX = csx
+                                scaleY = csy
+                                translationX = (0.5f - (eml + emr) / 2f) * csx * size.width
+                                translationY = (0.5f - (emt + emb) / 2f) * csy * size.height
+                            } else {
+                                scaleX = eZoom
+                                scaleY = eZoom
+                                translationX = ePanX
+                                translationY = ePanY
+                            }
                         }
                 ) {
                     if (ip.isNotBlank()) {
@@ -1355,7 +1409,7 @@ private fun BabaApp() {
                         }
                     }
                     // O quadro azul aqui e editavel: cada ponta se move sozinha e salva junto com a posicao
-                    MascaraEditor(
+                    if (!showAreaOnly) MascaraEditor(
                         eml, emt, emr, emb,
                         onCorner = { idx, dx, dy ->
                             when (idx) {
@@ -1364,7 +1418,7 @@ private fun BabaApp() {
                                 2 -> { emr = (emr + dx).coerceIn(eml + 0.08f, 1f); emb = (emb + dy).coerceIn(emt + 0.08f, 1f) }
                                 3 -> { eml = (eml + dx).coerceIn(0f, emr - 0.08f); emb = (emb + dy).coerceIn(emt + 0.08f, 1f) }
                             }
-                            prefs.maskL = eml; prefs.maskT = emt; prefs.maskR = emr; prefs.maskB = emb
+                            prefs.savePosMask(editingPos, eml, emt, emr, emb)
                         },
                         onMoveAll = { dx, dy ->
                             val w = emr - eml
@@ -1373,7 +1427,7 @@ private fun BabaApp() {
                             emt = (emt + dy).coerceIn(0f, 1f - h)
                             emr = eml + w
                             emb = emt + h
-                            prefs.maskL = eml; prefs.maskT = emt; prefs.maskR = emr; prefs.maskB = emb
+                            prefs.savePosMask(editingPos, eml, emt, emr, emb)
                         },
                         modifier = Modifier.fillMaxSize(),
                         pinchEnabled = true,
@@ -1389,6 +1443,16 @@ private fun BabaApp() {
                                 ePanY = (ePanY + py).coerceIn(-maxY, maxY)
                             }
                         }
+                    )
+                }
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+                    shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.5f)
+                ) {
+                    Text(
+                        "Quadro azul = zona do berço da vigia · arraste cada ponta",
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        fontSize = 11.sp, color = Color(0xFF7FD4E6)
                     )
                 }
                 Row(
@@ -1422,6 +1486,9 @@ private fun BabaApp() {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showAreaOnly = !showAreaOnly }) {
+                            Text(if (showAreaOnly) "Ver tudo" else "Ver só a área")
+                        }
                         OutlinedButton(onClick = { screen = Screen.POSICOES }) { Text("Cancelar") }
                         Button(onClick = {
                             if (ptz == null) { editStatus = "Configure a câmera primeiro"; return@Button }
@@ -1429,13 +1496,12 @@ private fun BabaApp() {
                             scope.launch {
                                 runCatching { ptz.setPreset(name) }
                                     .onSuccess { token ->
-                                        when (editingPos) {
-                                            0 -> prefs.ptzToken1 = token
-                                            1 -> prefs.ptzToken2 = token
-                                            2 -> prefs.ptzToken3 = token
-                                            else -> prefs.ptzToken4 = token
-                                        }
-                                        status = "Posição $name salva nesta vista (com o zoom atual)"
+                                        persistPositions(positions.toMutableList().also { list ->
+                                            if (editingPos in list.indices) {
+                                                list[editingPos] = list[editingPos].copy(token = token)
+                                            }
+                                        })
+                                        status = "Posição $name salva nesta vista"
                                         screen = Screen.POSICOES
                                     }
                                     .onFailure { editStatus = "Salvar falhou: ${it.message}" }
@@ -1446,44 +1512,26 @@ private fun BabaApp() {
             }
         }
 
-        Screen.BATERIA -> {
-            var pct by remember { mutableIntStateOf(batteryPct(context)) }
-            var low by remember { mutableIntStateOf(prefs.lowLim) }
-            var high by remember { mutableIntStateOf(prefs.highLim) }
-            LaunchedEffect(Unit) { while (true) { pct = batteryPct(context); delay(5000) } }
-            Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState())) {
-                BackTitle("5 · Bateria e Tomada — A22 + Tomada Kian") { screen = Screen.LIVE }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (pct >= 0) "$pct%" else "--", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                            if (isCharging(context)) {
-                                Icon(Icons.Filled.Bolt, contentDescription = "Carregando", tint = GoodGreen, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                        Text(
-                            if (isCharging(context)) "Carregando agora" else "Bateria do A22 agora (real)",
-                            fontSize = 13.sp, color = Color(0xFF9AA7B4)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) { Text("$high%", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = GoodGreen); Text("Desligar a tomada neste nível", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
-                    Column(Modifier.weight(1f)) { Text("$low%", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE0A63C)); Text("Religar a tomada neste nível", fontSize = 13.sp, color = Color(0xFF9AA7B4)) }
+        Screen.BEBE -> {
+            Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { screen = Screen.LIVE }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Voltar") }
+                    Icon(Icons.Filled.ChildCare, contentDescription = null, modifier = Modifier.size(30.dp), tint = Accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(babyName.ifBlank { "Bebê" }, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ligar aos:")
-                    listOf(20, 30, 40).forEach { v -> FilterChip(selected = low == v, onClick = { low = v; prefs.lowLim = v }, label = { Text("$v%") }) }
-                    Text("Desligar aos:")
-                    listOf(80, 85, 90).forEach { v -> FilterChip(selected = high == v, onClick = { high = v; prefs.highLim = v }, label = { Text("$v%") }) }
-                }
+                Spacer(Modifier.height(24.dp))
+                Icon(Icons.Filled.ChildCare, contentDescription = null, modifier = Modifier.size(72.dp), tint = Color(0xFF3A4756))
                 Spacer(Modifier.height(12.dp))
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF2A2118)) {
-                    Text("Os limites ficam salvos neste aparelho. A programação de segurança das 06h segue configurada no app Smart Life da tomada.",
-                        Modifier.padding(12.dp), fontSize = 13.sp, color = Color(0xFFE0A63C))
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { screen = Screen.LIVE }) { Text("Voltar ao Ao Vivo") }
+                Text(
+                    if (babyName.isNotBlank()) "Área do(a) $babyName" else "Área do bebê",
+                    fontSize = 18.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Aqui vão ficar guardadas as informações do bebê. A gente completa esta área juntos na próxima etapa.",
+                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    fontSize = 13.sp, color = Color(0xFF9AA7B4)
+                )
             }
         }
 
@@ -1659,6 +1707,38 @@ private fun BabaApp() {
                             }
                         }
                     }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Bateria e Tomada — A22 + Tomada Kian", fontWeight = FontWeight.SemiBold)
+                var batPct by remember { mutableIntStateOf(batteryPct(context)) }
+                var lowLim by remember { mutableIntStateOf(prefs.lowLim) }
+                var highLim by remember { mutableIntStateOf(prefs.highLim) }
+                LaunchedEffect(Unit) { while (true) { batPct = batteryPct(context); delay(5000) } }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (batPct >= 0) "$batPct%" else "--", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            if (isCharging(context)) {
+                                Icon(Icons.Filled.Bolt, contentDescription = "Carregando", tint = GoodGreen, modifier = Modifier.size(24.dp))
+                            }
+                        }
+                        Text(if (isCharging(context)) "Carregando agora" else "Bateria do A22 agora (real)", fontSize = 12.sp, color = Color(0xFF9AA7B4))
+                    }
+                    Column(Modifier.weight(1f)) { Text("$highLim%", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = GoodGreen); Text("Desligar a tomada neste nível", fontSize = 12.sp, color = Color(0xFF9AA7B4)) }
+                    Column(Modifier.weight(1f)) { Text("$lowLim%", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE0A63C)); Text("Religar a tomada neste nível", fontSize = 12.sp, color = Color(0xFF9AA7B4)) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ligar aos:")
+                    listOf(20, 30, 40).forEach { v -> FilterChip(selected = lowLim == v, onClick = { lowLim = v; prefs.lowLim = v }, label = { Text("$v%") }) }
+                    Text("Desligar aos:")
+                    listOf(80, 85, 90).forEach { v -> FilterChip(selected = highLim == v, onClick = { highLim = v; prefs.highLim = v }, label = { Text("$v%") }) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF2A2118)) {
+                    Text("Os limites ficam salvos neste aparelho. A programação de segurança das 06h segue configurada no app Smart Life da tomada.",
+                        Modifier.padding(12.dp), fontSize = 12.sp, color = Color(0xFFE0A63C))
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("Bebê", fontWeight = FontWeight.SemiBold)
