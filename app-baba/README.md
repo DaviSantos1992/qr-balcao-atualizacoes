@@ -2,6 +2,11 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.6-teste (27/12/2026)
+
+- **Joystick na tela inicial:** bolinha flutuante no canto inferior esquerdo do Ao Vivo (onde ficava o selo). Arrastar gira a câmera na direção/força do arrasto; soltar para e a bolinha volta ao centro. O “Mover” saiu do menu.
+- **Modo Tela no menu:** alterna **Preencher** (tela cheia, sem faixas, corta um pouco em cima/embaixo) e **Ajustar** (imagem inteira, com faixas).
+
 ## Versão 0.5-teste (27/12/2026)
 
 - **Menu só com ícones:** microfone (Falar), joystick (Mover), sol (Brilho), Zzz (Soneca), olho (Vigia), bateria, engrenagem (Ajustes) e X (Fechar), com mini legenda abaixo de cada ícone.

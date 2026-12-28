@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Snooze
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -359,6 +361,59 @@ private fun batteryPct(context: Context): Int {
     return if (level >= 0 && scale > 0) level * 100 / scale else -1
 }
 
+
+@Composable
+private fun DragJoystick(ptz: OnvifPtz?, onStatus: (String) -> Unit, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier = modifier.size(108.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .pointerInput(ptz) {
+                val maxR = size.width / 2f - 28.dp.toPx()
+                var lastSend = 0L
+                var lastQx = 99f
+                var lastQy = 99f
+                detectDragGestures(
+                    onDragEnd = { scope.launch { ptz?.stop() }; knob = Offset.Zero },
+                    onDragCancel = { scope.launch { ptz?.stop() }; knob = Offset.Zero },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        var nx = knob.x + amount.x
+                        var ny = knob.y + amount.y
+                        val len = kotlin.math.sqrt(nx * nx + ny * ny)
+                        if (len > maxR) { nx *= maxR / len; ny *= maxR / len }
+                        knob = Offset(nx, ny)
+                        val vx = (nx / maxR) * 0.7f
+                        val vy = (-ny / maxR) * 0.7f
+                        val qx = (vx * 4).roundToInt() / 4f
+                        val qy = (vy * 4).roundToInt() / 4f
+                        val now = System.currentTimeMillis()
+                        if (ptz != null && (qx != lastQx || qy != lastQy) && now - lastSend > 200) {
+                            lastSend = now; lastQx = qx; lastQy = qy
+                            if (kotlin.math.abs(qx) < 0.2f && kotlin.math.abs(qy) < 0.2f) {
+                                scope.launch { ptz.stop() }
+                            } else {
+                                scope.launch {
+                                    runCatching { ptz.move(qx, qy) }
+                                        .onFailure { onStatus("Mover falhou: ${it.message}") }
+                                }
+                            }
+                        }
+                        if (ptz == null) onStatus("Configure a câmera para mover (ONVIF)")
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.offset { IntOffset(knob.x.roundToInt(), knob.y.roundToInt()) }
+                .size(52.dp).clip(CircleShape).background(Color(0xFFC9D6E2))
+        )
+    }
+}
+
 @Composable
 private fun BabaApp() {
     val context = LocalContext.current
@@ -374,6 +429,7 @@ private fun BabaApp() {
     var chromeVisible by remember { mutableStateOf(true) }
     var brightness by remember { mutableFloatStateOf(0.7f) }
     var brightOpen by remember { mutableStateOf(false) }
+    var fillMode by remember { mutableStateOf(false) }
     LaunchedEffect(brightness) {
         (context as? android.app.Activity)?.let { act ->
             val attrs = act.window.attributes
@@ -460,7 +516,10 @@ private fun BabaApp() {
     when (screen) {
         Screen.LIVE -> {
             Box(Modifier.fillMaxSize()) {
-                VideoBox(vlc, ip, user, pass, liveStream, demo, Modifier.fillMaxSize(), onStatus = { status = it })
+                VideoBox(vlc, ip, user, pass, liveStream, demo,
+                    if (fillMode) Modifier.fillMaxSize().graphicsLayer { scaleX = 1.28f; scaleY = 1.28f }
+                    else Modifier.fillMaxSize(),
+                    onStatus = { status = it })
                 // Toque no vídeo: com menu aberto, fecha o menu; sem menu, mostra/esconde as bordas
                 Box(
                     Modifier.fillMaxSize().pointerInput(Unit) {
@@ -496,6 +555,10 @@ private fun BabaApp() {
                 ) { Text("☰", fontSize = 26.sp) }
                 }
 
+                if (chromeVisible && !menuOpen) {
+                    DragJoystick(ptz, { status = it }, Modifier.align(Alignment.BottomStart).padding(16.dp))
+                }
+
                 if (menuOpen) {
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -510,15 +573,15 @@ private fun BabaApp() {
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             IconTile(Icons.Filled.Mic, "Falar", Modifier.weight(1f), primary = true) { status = "Falar: áudio de 2 vias entra na próxima etapa de teste" }
-                            IconTile(Icons.Filled.ControlCamera, "Mover", Modifier.weight(1f)) { ptzOpen = !ptzOpen }
                             IconTile(Icons.Filled.Brightness6, "Brilho", Modifier.weight(1f)) { brightOpen = !brightOpen }
                             IconTile(Icons.Filled.Snooze, "Soneca", Modifier.weight(1f)) { menuOpen = false; screen = Screen.REPOUSO }
+                            IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IconTile(Icons.Filled.Visibility, "Vigia", Modifier.weight(1f)) { menuOpen = false; screen = Screen.VIGIA }
                             IconTile(Icons.Filled.BatteryFull, "Bateria", Modifier.weight(1f)) { menuOpen = false; screen = Screen.BATERIA }
                             IconTile(Icons.Filled.Settings, "Ajustes", Modifier.weight(1f)) { menuOpen = false; screen = Screen.AJUSTES }
+                            IconTile(Icons.Filled.FitScreen, "Tela", Modifier.weight(1f)) { fillMode = !fillMode; status = if (fillMode) "Tela: preencher (corta um pouco em cima/embaixo)" else "Tela: ajustar (imagem inteira, com faixas)" }
                             IconTile(Icons.Filled.Close, "Fechar", Modifier.weight(1f)) { menuOpen = false }
                         }
                         if (brightOpen) {
@@ -527,22 +590,6 @@ private fun BabaApp() {
                                 Icon(Icons.Filled.Brightness6, contentDescription = "Brilho", modifier = Modifier.size(20.dp))
                                 Slider(brightness, { brightness = it }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
                                 Text("${(brightness * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        if (ptzOpen) {
-                            Spacer(Modifier.height(10.dp))
-                            Text("Mover a câmera (segurar = gira, soltar = para)", fontSize = 13.sp, color = Color(0xFF9AA7B4))
-                            Spacer(Modifier.height(6.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HoldPtzButton("↑", 0f, 0.5f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("↓", 0f, -0.5f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("←", -0.5f, 0f, ptz, { status = it }, Modifier.weight(1f))
-                                HoldPtzButton("→", 0.5f, 0f, ptz, { status = it }, Modifier.weight(1f))
-                            }
-                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("Berço", "Quarto", "Porta").forEach { name ->
-                                    OutlinedButton(onClick = { status = "Posição $name: gravar na calibração com a câmera instalada" }, modifier = Modifier.weight(1f)) { Text(name) }
-                                }
                             }
                         }
                         if (status.isNotBlank()) {

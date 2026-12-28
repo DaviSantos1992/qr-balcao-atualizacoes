@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "0.5-teste",
+  "versionCode": 6,
+  "versionName": "0.6-teste",
   "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/main/app-baba/releases/baba-local.apk",
-  "notes": "Menu só com ícones, brilho deslizante, seta de voltar nas telas e Ao vivo flutuante no centro, sem a faixa do topo."
+  "notes": "Joystick para mover a câmera direto na tela inicial, modo Tela (preencher/ajustar) e o menu só com ícones."
 }
