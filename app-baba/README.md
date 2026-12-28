@@ -2,6 +2,11 @@
 
 App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/`, especificação das telas em [`../docs/telas-do-app.md`](../docs/telas-do-app.md).
 
+## Versão 0.2-teste (27/12/2026)
+
+- **Correção do vídeo:** RTSP forçado por **TCP** (MC210 ficava com tela preta no UDP padrão; no VLC/TCP funciona) e erro do player visível na tela em vez de tela preta muda.
+- **Atualização obrigatória ao abrir** (ver seção própria abaixo).
+
 ## Versão 0.1-teste (26/12/2026) — o que já funciona
 
 - **Ao Vivo:** vídeo RTSP da Mercusys MC210 (`stream1` 2K ou `stream2` leve) em tela cheia, menu flutuante com folha inferior de opções. Sem câmera configurada, entra em **modo demonstração** (quarto simulado) para testar as telas.
@@ -11,6 +16,17 @@ App Android (Kotlin + Compose) da babá eletrônica local. Projeto em `app-baba/
 - **Máscara do Berço:** arrastar o retângulo sobre a imagem e escolher o tamanho; fica salvo.
 - **Bateria e Tomada:** mostra a bateria **real** do aparelho e salva os limites 30%/85%. O comando automático da tomada Kian (Tuya local) entra na próxima etapa.
 - **Ajustes e Diagnóstico:** dados reais (modo, IP, bateria, último evento) e botões **Simular choro / Simular movimento** para testar a tela de Alerta e o Repouso sem a câmera.
+
+## Atualização obrigatória (desde a v0.2)
+
+Ao abrir, o app consulta [`update.json`](update.json) neste repositório (raw do GitHub):
+
+- **Versão nova publicada** → tela bloqueante “Atualização obrigatória” com o botão **Atualizar agora** (baixa o APK novo de `releases/baba-local.apk`). O app não abre sem atualizar.
+- **Sem internet / consulta falhou** → o app abre normalmente. A babá nunca fica refém da internet (modo viagem).
+- Para publicar uma versão: subir `versionCode`/`versionName`, compilar, copiar o APK para `releases/baba-local.apk` e atualizar `update.json` com o mesmo `versionCode`, nesta ordem de commit/push: primeiro pensar que quem já tem a versão anterior vai ser forçado assim que o `update.json` novo for lido.
+- Ao fundir o PR na `main`, trocar a branch na URL de `UpdateChecker.MANIFEST_URL` e no `apkUrl` do `update.json` para `main`, com novo `versionCode`.
+
+**Atenção:** quem tem a **v0.1** instalada precisa instalar a **v0.2 na mão uma última vez** (a v0.1 não tinha o verificador). Da v0.2 em diante, é tudo pelo fluxo acima.
 
 ## Como instalar no Galaxy A22 (teste)
 

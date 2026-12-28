@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.PlayerView
@@ -212,7 +214,10 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
     val context = LocalContext.current
     val player = remember(ip, user, pass, stream) {
         val uri = "rtsp://${android.net.Uri.encode(user)}:${android.net.Uri.encode(pass)}@$ip:554/$stream"
-        val source = RtspMediaSource.Factory().setTimeoutMs(8000).createMediaSource(MediaItem.fromUri(uri))
+        // TCP forcado: e o transporte que o VLC usa e que a MC210 prefere.
+        // No UDP padrao do player a tela ficava preta nesta camera.
+        val source = RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
+            .createMediaSource(MediaItem.fromUri(uri))
         ExoPlayer.Builder(context).build().also {
             it.setMediaSource(source)
             it.prepare()
@@ -221,7 +226,20 @@ private fun VideoBox(ip: String, user: String, pass: String, stream: String, dem
     }
     DisposableEffect(player) {
         onStatus("Conectando em rtsp://$ip:554/$stream …")
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                onStatus("Erro no vídeo: ${error.errorCodeName} — ${error.message ?: "sem detalhes"}")
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) onStatus("Vídeo conectado")
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
     Box(modifier = modifier) {
         AndroidView(
@@ -291,6 +309,66 @@ private fun BabaApp() {
 
     val ptz = remember(ip, user, pass, demo) {
         if (!demo && ip.isNotBlank()) OnvifPtz(ip, user, pass) else null
+    }
+
+    // ---- Atualização obrigatória ao abrir ----
+    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateChecked by remember { mutableStateOf(false) }
+    var checkTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(checkTick) {
+        val latest = UpdateChecker.fetchLatest()
+        if (latest != null && latest.versionCode > BuildConfig.VERSION_CODE) pendingUpdate = latest
+        updateChecked = true
+    }
+    if (!updateChecked) {
+        Column(
+            Modifier.fillMaxSize().background(BgDark),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("Babá Local", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text("Verificando atualização…", color = Color(0xFF9AA7B4))
+        }
+        return
+    }
+    pendingUpdate?.let { info ->
+        Column(
+            Modifier.fillMaxSize().background(BgDark).padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("Atualização obrigatória", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Nova versão ${info.versionName} disponível. Este app só volta a funcionar depois de atualizar.",
+                color = Color(0xFFC9D4E0)
+            )
+            if (info.notes.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(info.notes, color = Color(0xFFE0A63C), fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.apkUrl))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                modifier = Modifier.height(58.dp)
+            ) { Text("Atualizar agora", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { updateChecked = false; pendingUpdate = null; checkTick++ }) {
+                Text("Já atualizei — verificar de novo")
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Sem internet a verificação não acontece e o app abre normal (modo viagem).",
+                fontSize = 12.sp, color = Color(0xFF5F6E7E)
+            )
+        }
+        return
     }
 
     fun simulate(kind: String) {

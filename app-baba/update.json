@@ -1,0 +1,6 @@
+{
+  "versionCode": 2,
+  "versionName": "0.2-teste",
+  "apkUrl": "https://raw.githubusercontent.com/DaviSantos1992/qr-balcao-atualizacoes/cursor/plano-baba-eletronica-0704/app-baba/releases/baba-local.apk",
+  "notes": "Corrige o vídeo da MC210 (RTSP por TCP, como no VLC) e estreia a atualização obrigatória ao abrir."
+}
